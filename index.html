@@ -92,7 +92,7 @@ body {
 		</style>
 		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
-<style>body{background:#241a12;}#rotate-tip{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#241a12;color:#f6e7cf;font-family:system-ui,-apple-system,'Microsoft YaHei',sans-serif;z-index:50;text-align:center;padding:0 24px;}#rotate-tip b{font-size:20px;letter-spacing:2px;}#rotate-tip span{font-size:13px;color:#c9b49a;line-height:1.6;}#rotate-tip i{margin-top:6px;font-size:12px;color:#f39c33;font-style:normal;border:1px solid #7a5a35;border-radius:16px;padding:8px 18px;}@media (orientation:portrait){#rotate-tip{display:flex;}}</style><script>document.addEventListener('DOMContentLoaded',function(){if(sessionStorage.getItem('mtj-rotate-ok'))return;var d=document.createElement('div');d.id='rotate-tip';d.innerHTML='<b>把手机横过来</b><span>《美食街》是横屏游戏，转一下画面才够大、按钮才不会挤在一起</span><i>点这里直接竖屏玩</i>';d.addEventListener('click',function(){sessionStorage.setItem('mtj-rotate-ok','1');d.style.display='none';});document.body.appendChild(d);});</script>
+<style>:root{--mtj-left:env(safe-area-inset-left,0px);--mtj-top:env(safe-area-inset-top,0px);--mtj-right:env(safe-area-inset-right,0px);--mtj-bottom:env(safe-area-inset-bottom,0px);}body{background:#241a12;}#rotate-tip{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#241a12;color:#f6e7cf;font-family:system-ui,-apple-system,'Microsoft YaHei',sans-serif;z-index:50;text-align:center;padding:0 24px;}#rotate-tip b{font-size:20px;letter-spacing:2px;}#rotate-tip span{font-size:13px;color:#c9b49a;line-height:1.6;}#rotate-tip button{min-height:46px;background:#422f21;margin-top:6px;font-size:16px;color:#f39c33;font-style:normal;border:1px solid #7a5a35;border-radius:16px;padding:8px 18px;}@media (orientation:portrait){#rotate-tip{display:flex;}}</style><script>document.addEventListener('DOMContentLoaded',function(){var vp=document.querySelector('meta[name=viewport]');if(vp&&!vp.content.includes('viewport-fit'))vp.content+=', viewport-fit=cover';if(sessionStorage.getItem('mtj-rotate-ok'))return;var d=document.createElement('div');d.id='rotate-tip';d.innerHTML='<b>把手机横过来</b><span>横屏能在厨房两侧同时查看订单和操作，竖屏也可以继续营业</span><button type=button>继续竖屏玩</button>';d.addEventListener('click',function(){sessionStorage.setItem('mtj-rotate-ok','1');d.style.display='none';});document.body.appendChild(d);});</script>
 	</head>
 	<body>
 		<canvas id="canvas">
@@ -111,7 +111,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":27408344,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":57585484,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
