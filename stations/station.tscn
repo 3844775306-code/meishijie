@@ -1,0 +1,88 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://stations/station.gd" id="1_station"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_st"]
+size = Vector2(92, 76)
+
+[sub_resource type="Gradient" id="Gradient_sh"]
+offsets = PackedFloat32Array(0, 0.55, 1)
+colors = PackedColorArray(1, 1, 1, 0.85, 1, 1, 1, 0.35, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_sh"]
+gradient = SubResource("Gradient_sh")
+width = 128
+height = 128
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(0.5, 0)
+
+[node name="Station" type="Area2D"]
+collision_layer = 2
+collision_mask = 0
+script = ExtResource("1_station")
+
+[node name="Surface" type="Node2D" parent="."]
+
+[node name="Shadow" type="Sprite2D" parent="Surface"]
+modulate = Color(0.16, 0.08, 0.04, 0.5)
+position = Vector2(3, 12)
+scale = Vector2(0.5, 0.14)
+texture = SubResource("GradientTexture2D_sh")
+
+[node name="Glow" type="Panel" parent="Surface"]
+modulate = Color(1, 1, 1, 0)
+offset_left = -54.0
+offset_top = 2.0
+offset_right = 54.0
+offset_bottom = 38.0
+mouse_filter = 2
+
+[node name="Visual" type="Sprite2D" parent="Surface"]
+position = Vector2(0, -30)
+scale = Vector2(0.13, 0.13)
+
+[node name="Name" type="Label" parent="Surface"]
+offset_left = -62.0
+offset_top = -80.0
+offset_right = 62.0
+offset_bottom = -64.0
+theme_override_colors/font_color = Color(1, 0.985, 0.95, 1)
+theme_override_colors/font_outline_color = Color(0.11, 0.07, 0.04, 0.92)
+theme_override_colors/font_shadow_color = Color(0.06, 0.04, 0.02, 0.42)
+theme_override_constants/outline_size = 4
+theme_override_constants/shadow_offset_y = 2
+theme_override_font_sizes/font_size = 14
+text = "工位"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="ItemIcon" type="Sprite2D" parent="Surface"]
+position = Vector2(40, -18)
+scale = Vector2(0.085, 0.085)
+
+[node name="ItemLabel" type="Label" parent="Surface"]
+offset_left = -68.0
+offset_top = -80.0
+offset_right = 68.0
+offset_bottom = -64.0
+theme_override_colors/font_color = Color(1, 0.94, 0.78, 1)
+theme_override_colors/font_outline_color = Color(0.11, 0.07, 0.04, 0.92)
+theme_override_colors/font_shadow_color = Color(0.06, 0.04, 0.02, 0.42)
+theme_override_constants/outline_size = 4
+theme_override_constants/shadow_offset_y = 2
+theme_override_font_sizes/font_size = 15
+text = ""
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Bar" type="ProgressBar" parent="Surface"]
+offset_left = -28.0
+offset_top = -56.0
+offset_right = 28.0
+offset_bottom = -44.0
+value = 0.0
+show_percentage = false
+
+[node name="Shape" type="CollisionShape2D" parent="."]
+shape = SubResource("RectangleShape2D_st")

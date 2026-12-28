@@ -1,0 +1,250 @@
+extends PanelContainer
+## 主菜单的只读账本和图解手册。页签、返回键固定，纸页内容独立滚动。
+const Ledger := preload("res://ui/ledger_style.gd")
+const RUST := Color("9f361b")
+const TEA := Color("316547")
+const DIM := Color("78553b")
+const SORTS := ["modified", "day", "created", "size"]
+var _scroll := ScrollContainer.new()
+var _paper := VBoxContainer.new()
+var _buttons: Array[Button] = []
+var is_detail := false
+var _grids: Array[GridContainer] = []
+var _menu
+var _report := false
+
+
+func _start(menu, heading: String, back: Callable, tabs: Array) -> void:
+	_menu = menu
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 8)
+	add_child(body)
+	var top := _row(body)
+	Ledger.heading(_label(top, heading, 21))
+	var close := _button(top, "返回", back)
+	close.size_flags_horizontal = SIZE_SHRINK_END
+	close.custom_minimum_size.x = 78
+	if not tabs.is_empty():
+		var nav := _row(body)
+		nav.add_theme_constant_override("separation", 6)
+		for i in tabs.size():
+			_buttons.append(_button(nav, tabs[i], _select.bind(i)))
+	_scroll.follow_focus = true
+	_scroll.size_flags_vertical = SIZE_EXPAND_FILL
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body.add_child(_scroll)
+	_paper.size_flags_horizontal = SIZE_EXPAND_FILL
+	_paper.add_theme_constant_override("separation", 9)
+	_scroll.add_child(_paper)
+	resized.connect(_columns)
+
+
+func _columns() -> void:
+	var narrow := size.x < (570 if Settings.text_step > 0 else 484)
+	for grid in _grids:
+		grid.columns = 1 if narrow else 2
+
+
+func _row(parent: Control) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	parent.add_child(row)
+	return row
+
+
+func _label(parent: Control, text: String, fs: int, color := Ledger.INK) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.size.x = 280
+	l.size_flags_horizontal = SIZE_EXPAND_FILL
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_font_size_override("font_size", ScreenFit.font(fs))
+	l.add_theme_color_override("font_color", color)
+	l.add_theme_constant_override("line_spacing", 3)
+	parent.add_child(l)
+	return l
+
+
+func _button(parent: Control, text: String, callback: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.size_flags_horizontal = SIZE_EXPAND_FILL
+	Ledger.button(b)
+	UIStyle.fit_button(b, 15, 44, 4)
+	b.pressed.connect(func():
+		Sfx.play(&"ui", -9)
+		callback.call())
+	parent.add_child(b)
+	return b
+
+
+func _icon(parent: Control, art: String, side: int) -> void:
+	var pic := TextureRect.new()
+	pic.texture = load("res://assets/textures/%s.png" % art)
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	pic.custom_minimum_size = Vector2.ONE * side
+	pic.size_flags_vertical = SIZE_SHRINK_CENTER
+	pic.mouse_filter = MOUSE_FILTER_IGNORE
+	parent.add_child(pic)
+
+
+func _card(parent: Control, warm := false) -> VBoxContainer:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = SIZE_EXPAND_FILL
+	var surface := Ledger.row_card(false, 11)
+	if warm:
+		surface.bg_color = Color("ffe1ab")
+		surface.border_color = Ledger.INK if Settings.strong_contrast else Color("cd823c")
+	card.add_theme_stylebox_override("panel", surface)
+	parent.add_child(card)
+	var body := VBoxContainer.new()
+	body.size_flags_horizontal = SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 5)
+	card.add_child(body)
+	return body
+
+
+func _grid() -> GridContainer:
+	var grid := GridContainer.new()
+	grid.add_theme_constant_override("h_separation", 9)
+	grid.add_theme_constant_override("v_separation", 9)
+	_paper.add_child(grid)
+	_grids.append(grid)
+	_columns()
+	return grid
+
+
+func _select(i: int) -> void:
+	_scroll.scroll_vertical = 0
+	_grids.clear()
+	for node in _paper.get_children():
+		_paper.remove_child(node)
+		node.queue_free()
+	for j in _buttons.size():
+		Ledger.button(_buttons[j], j == i)
+		UIStyle.fit_button(_buttons[j], 14, 44, 2)
+	if _report:
+		_menu.record_order = i
+		_records(SORTS[i])
+	else:
+		_help(i)
+
+
+func records(menu) -> void:
+	_report = true
+	_start(menu, "经营记录", menu._close_overlay, ["最近", "天数", "开店日", "大小"])
+	_select(menu.record_order)
+
+
+func _records(order: String) -> void:
+	var rows := SaveManager.list_saves(order)
+	if rows.is_empty():
+		_note(_paper, "ch_chef_happy", "第一本账还没开", "在主菜单点「开张营业」，这里就会记下你的小店。")
+		return
+	_label(_paper, "共 %d 份账本    ·    查看记录不会切换存档" % rows.size(), 13, DIM)
+	for r in rows:
+		var card := _card(_paper)
+		var head := _row(card)
+		_icon(head, "ch_helper" if r.mode == "net" else "ch_chef_happy", 52)
+		var words := VBoxContainer.new()
+		words.size_flags_horizontal = SIZE_EXPAND_FILL
+		head.add_child(words)
+		_label(words, "%s   ·   第 %d 天" % [r.store, r.day], 18)
+		var state := "已收摊" if r.failed else String(_menu.STAGES.get(r.stage, "营业中"))
+		_label(words, "%s   %s   ·   %s" % ["双人" if r.mode == "net" else "单人", state, r.modified], 13, DIM)
+		var open := _button(head, "看账本", _menu._pick_save.bind(r))
+		open.size_flags_horizontal = SIZE_SHRINK_END
+		open.size_flags_vertical = SIZE_SHRINK_CENTER
+		open.custom_minimum_size.x = 84
+		var stats := _row(card)
+		_label(stats, "现金   ¥%d" % r.money, 16, TEA)
+		_label(stats, "口碑   ★ %.1f" % r.rating, 16, RUST).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		if order == "created" or order == "size":
+			_label(card, "开店 %s    ·    %.1f KB" % [String(r.created).left(10), float(r.size) / 1024.0], 13, DIM)
+
+
+func _stat(parent: Control, title: String, value: String, tone: Color) -> void:
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = SIZE_EXPAND_FILL
+	parent.add_child(col)
+	_label(col, title, 13, DIM).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_label(col, value, 21, tone).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+
+func _note(parent: Control, art: String, title: String, text: String) -> void:
+	var card := _card(parent)
+	var line := _row(card)
+	_icon(line, art, 49)
+	var words := VBoxContainer.new()
+	words.size_flags_horizontal = SIZE_EXPAND_FILL
+	line.add_child(words)
+	_label(words, title, 16, RUST)
+	_label(words, text, 14)
+
+
+func report(menu, row: Dictionary, data: Dictionary) -> void:
+	is_detail = true
+	_start(menu, "经营账本", menu._on_record, [])
+	_label(_paper, "%s    ·    第 %d 天    ·    %s" % [row.store, row.day, "已收摊" if row.failed else row.modified], 16)
+	var hero := _row(_card(_paper, true))
+	_stat(hero, "累计营业额", "¥%d" % data.sales, RUST)
+	_stat(hero, "累计出餐", "%d 单" % data.served, TEA)
+	_stat(hero, "口碑", "★ %.1f" % row.rating, RUST)
+	var grid := _grid()
+	_note(grid, "st_delivery", "门店经营", "经营 %d 家店  ·  营业 %d 天\n手头现金 ¥%d" % [data.stores, data.days, row.money])
+	_note(grid, "item_burger", "营业收入", "亲自看店单日最高 ¥%d\n代班累计 ¥%d" % [data.best, data.branch])
+	_note(grid, "ch_helper", "员工排班", "尚有工时\n" + ("、".join(data.jobs) if data.jobs else "暂无"))
+	_note(grid, "st_rack", "店铺积累", "纪念章  %d / 8\n干净盘子  %d 只" % [data.medals, data.plates])
+	_label(_paper, "营业额和出餐数统计到最近一次打烊。", 13, DIM)
+
+
+func help_book(menu) -> void:
+	var tabs := ["入门", "操作", "经营"]
+	if not OS.has_feature("web"):
+		tabs.append("双人")
+	_start(menu, "操作说明", menu._close_overlay, tabs)
+	_select(0)
+
+
+func _help(i: int) -> void:
+	var touch := ScreenFit.touch
+	if i == 0:
+		var card := _card(_paper, true)
+		_label(card, "第一单   ·   炸薯条", 17, RUST)
+		var steps := _row(card)
+		steps.add_theme_constant_override("separation", 2)
+		var names := ["取土豆", "切条", "炸熟", "出餐"]
+		var art := ["item_potato", "st_board", "st_fryer", "item_fries"]
+		for j in names.size():
+			if j:
+				var arrow := _label(steps, "›", 21, RUST)
+				arrow.autowrap_mode = TextServer.AUTOWRAP_OFF
+				arrow.size_flags_horizontal = SIZE_SHRINK_CENTER
+			var col := VBoxContainer.new()
+			col.size_flags_horizontal = SIZE_EXPAND_FILL
+			steps.add_child(col)
+			_icon(col, art[j], 48)
+			_label(col, names[j], 14).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var grid := _grid()
+	match i:
+		0:
+			_note(grid, "ch_chef", "走到工位旁", "拖摇杆移动，点操作键取放食物。左右手可在设置里切换。" if touch else "WASD 移动，靠近土豆箱按 E 取料，再按 E 把土豆放上切板。")
+			_note(grid, "st_fryer", "看住火候", "切好后取出薯条，放进炸锅。站在锅边，看到「取走」就出锅。")
+			_note(grid, "st_delivery", "交给顾客", "把薯条送到中间窗口。解锁更多窗口后，按顾客头顶的号码出餐。")
+			_note(grid, "act_carry", "移动厨具", "空手靠近厨具，点「搬起」，对准空台面点「放下」。" if touch else "空手靠近厨具按 G 搬起，对准空台面再按 G 放下。")
+		1:
+			_note(grid, "act_out", "投掷食物", "拿着食物拖动轮盘瞄准，松手投掷。" if touch else "拿着食物按住 F 蓄力，松手投掷。也可以拖动投掷轮盘。")
+			_note(grid, "ch_cust_a", "查单与让价", ("点头顶气泡查单。" if touch else "点气泡或按 Q 查单。") + "点顾客降价 15%，多等 5 秒，每单最多三次。")
+			_note(grid, "act_wash", "装盘与洗盘", "第 19 天起有装盘菜。去盘子架装盘，把脏盘拿到水槽洗。")
+			_note(grid, "item_fries", "暂停与打烊", "点「暂停」可以提前打烊。" if touch else "Esc 打开暂停菜单，按 T 申请提前打烊。")
+		2:
+			_note(grid, "st_box_potato", "留好租金再进货", "打烊后点「进货」。营业时临时补货会加价。" if touch else "打烊后按 R 进商店，先看天气和流行菜。营业时按 B 临时补货会加价。")
+			_note(grid, "item_jianbing", "街口小吃", "第 12 天起可以买小吃车。" + ("点「小吃」选菜，按提示制作。" if touch else "按 K 选菜，按提示制作。"))
+			_note(grid, "st_delivery", "分区与窗口", "单人每五天分区，从中间通道换边。第 13 天开左口，第 31 天开右口。")
+			_note(grid, "item_double_burger", "街坊宴", "第 48 天先迎三位熟客，余 85 秒拼桌，45 秒压轴。整席上齐且服务 70 分可授匾，每六天可再办。" + GameState.journey.gold_rule() + "。")
+		3:
+			_note(grid, "ch_helper", "分工合作", "点「分工」认领任务或喊话。" if touch else "按 C 认领任务或喊话。")
+			_note(grid, "act_take", "搭档掉线", "搭档掉线后可以取回对方手里的菜。" if touch else "按 H 领取掉线搭档手里的菜。")
+			_note(grid, "act_plate", "分区厨房", "两人同时踩住圆盘，打开中间的通道。")
+			_note(grid, "ch_chef_happy", "保存进度", "双人进度保存在房主的存档里，下次由房主选择这份存档开房。")

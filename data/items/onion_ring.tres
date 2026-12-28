@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemDef" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://data/item_def.gd" id="1_item"]
+[ext_resource type="Texture2D" path="res://assets/textures/item_onion_ring.png" id="icon_onion_ring"]
+
+[resource]
+script = ExtResource("1_item")
+id = &"onion_ring"
+display_name = "洋葱圈"
+color = Color(0.94, 0.68, 0.26, 1)
+price = 20
+patience_bonus = 5.0
+icon = ExtResource("icon_onion_ring")

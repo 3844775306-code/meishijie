@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>美食街 · 逐日试玩复盘</title>
+<style>
+:root{color-scheme:light;--paper:#fffcf5;--ink:#39261d;--muted:#796454;--rule:#e7d7c1;--red:#922f23;--green:#146455}
+*{box-sizing:border-box}body{margin:0;background:#f5eddf;color:var(--ink);font:15px/1.6 "Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1190px;margin:auto;padding:30px 28px 54px}header,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+header{margin-bottom:22px}.stamp{background:var(--red);border-radius:12px;padding:7px 11px;color:white;letter-spacing:.15em;font-weight:700}
+h1,h2,p{margin:0}h1{font:700 clamp(24px,3vw,36px)/1.4 "STZhongsong","SimSun",serif;letter-spacing:.04em}h2{font-size:18px}
+small,p,.muted{font-size:13px;color:var(--muted)}button,select,input{font:inherit;color:inherit;min-height:40px;accent-color:var(--red)}
+button,select{padding:6px 12px;background:var(--paper);border:1px solid #d3bea4;border-radius:9px;cursor:pointer;font-weight:600}
+button:disabled,select:disabled{opacity:.45;cursor:default}button:hover:enabled,select:hover{border-color:var(--red)}:focus-visible{outline:3px solid #bc791e;outline-offset:2px}
+section{padding:20px;background:var(--paper);border-radius:17px;border:1px solid var(--rule);min-width:0}
+.sections{display:grid;grid-template-columns:1.03fr 1fr;gap:16px;margin:16px 0}
+.scroll{overflow:auto;scrollbar-color:#cdb69b transparent;scrollbar-width:thin}
+table{border-collapse:separate;border-spacing:0;width:100%;white-space:nowrap;text-align:right;font-size:14px}
+td,th{padding:9px 12px;border-bottom:1px solid var(--rule);font-weight:500}
+th{color:var(--muted);font-size:13px;background:var(--paper);position:sticky;top:0;z-index:1}
+td:first-child,th:first-child{text-align:left;padding-left:5px}tr:last-child td{border:0}
+#routes td:first-child,#routes th:first-child{position:sticky;left:0;background:var(--paper);padding-right:5px}
+#routes td{padding-block:4px}#routes button{font-size:14px;background:none;border-color:transparent;min-height:35px;padding:4px 7px;color:var(--red)}
+#routes tr.selected td,#actions tr.selected td{background:#fae9d2}#routes tr.selected button,#play{background:var(--red);color:white}
+#routes tr:hover td,#actions tr:hover td{background:#f7f0e4}tbody tr{cursor:pointer}
+#routes td:nth-child(7){color:var(--green);font-weight:700}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px 6px;margin:16px 0}.stats b{display:block;font-size:21px;font-weight:650}
+#graph{width:100%;display:block;touch-action:pan-y;cursor:crosshair;overflow:visible}
+#day,#pos{width:100%;margin:0}#note{padding:10px 0 0}
+#station{font-weight:650;font-size:20px}#event{padding:14px 16px;margin:12px 0;background:#faf0df;border-radius:10px;min-height:92px}
+#hand{color:var(--green);font-size:16px;font-weight:650}#steps{max-height:314px}#steps td{padding-block:8px}
+#steps button{padding:0 3px;min-height:30px;font-size:13px;border:none;color:var(--red);background:transparent}
+#steps td:not(:first-child),#steps th:not(:first-child){padding-inline:6px;text-align:center}
+#dayValue{font-size:16px;font-weight:bold}footer{padding:0 4px}footer p+p{margin-top:6px}strong{color:var(--red)}
+@media(max-width:880px){.sections{grid-template-columns:1fr}main{padding:18px 12px}section{padding:15px}header{margin-bottom:14px}}
+@media(max-width:475px){td,th{padding-inline:7px}.row{gap:8px}.stats b{font-size:18px}.stamp{display:none}button,select{padding:5px 8px}#steps table{font-size:13px}#steps td{padding-inline:3px!important}}
+</style>
+<main>
+<header><div class="row"><span class="stamp">美食街</span><h1>逐日试玩复盘</h1></div><p id="sample"></p></header>
+<section>
+<div class="row"><h2>经营路线</h2><select id="group" aria-label="试玩组别"></select></div>
+<p id="hint"></p>
+<div class="scroll"><table id="routes"><thead><tr><th>选择路线</th><th>亲营成交</th><th>其中亲送</th><th>流失</th><th>亲营收入</th><th>分店净收益</th><th>期末钱包</th><th>最后一天服务分</th><th>纪念章</th><th>宴席结果</th></tr></thead><tbody></tbody></table></div>
+</section>
+<div class="sections">
+<section>
+<div class="row"><h2 id="current"></h2><select id="metric" aria-label="趋势指标"><option>钱包</option><option>服务分</option><option>成交</option><option>流失</option><option>亲营收入</option><option>分店净收益</option><option>经营利润</option><option>烧焦</option></select></div>
+<svg id="graph" viewBox="0 0 500 175" role="img" aria-label="每日趋势，使用下方滑块选择日期"></svg>
+<input type="range" id="day" aria-label="营业日">
+<div class="row"><button id="prev">上一天</button><span id="dayValue"></span><button id="next">下一天</button></div>
+<div id="stats" class="stats"></div>
+<p id="note"></p>
+</section>
+<section>
+<div class="row"><h2>操作回放</h2><small id="counter"></small></div>
+<div id="event"><div class="row"><span id="station"></span><span id="second"></span></div><div id="hand"></div><small id="coords"></small></div>
+<div class="row"><button id="back">上一步</button><button id="play">播放</button><button id="forward">下一步</button><select id="speed" aria-label="播放速度"><option value="1">原速</option><option value="2" selected>2 倍</option><option value="4">4 倍</option></select></div>
+<input type="range" id="pos" aria-label="操作序号">
+<div class="scroll" id="steps"><table id="actions"><thead><tr><th>营业秒数</th><th>工位或对象</th><th>操作前</th><th>操作后</th></tr></thead><tbody></tbody></table></div>
+</section>
+</div>
+<footer>
+<p><strong>读表说明</strong>　亲营收入含小费。分店净收益扣除耗料、代班工资、分店店租和水电。期末钱包还受进货、设备、预付工时、长期投入、奖金和全街租税影响。流失已包含婉拒与未交，门外候位另计。</p>
+<p><strong>操作范围</strong>　无头试玩按游戏时间记录交互。回放显示玩家按键当时的站位和手持变化，员工动作和两次交互之间的行走没有逐帧记录。每日采购和经营选择由脚本执行。结算金额使用游戏内货币。</p>
+</footer>
+</main>
+<script>
+const runs=/*RUNS*/[];
+const $=s=>document.getElementById(s), fmt=n=>n.toLocaleString("zh-CN"), money=n=>(n<0?"−":"")+"¥"+fmt(Math.abs(n));
+const root=$("routes").tBodies[0], log=$("actions").tBodies[0];
+let run,days,rows,i=0,k=0,timer=null;
+function text(id,s){$(id).textContent=s}
+function tableRow(body,values,click){
+ const tr=body.insertRow();tr.onclick=click;
+ values.forEach((v,j)=>{let el=tr.insertCell();if(!j){let b=document.createElement("button");el.append(b);el=b}el.textContent=v});
+ return tr
+}
+function groupId(r){return [r.days[0].天,r.days.at(-1).天,r.run.seed].join("-")}
+const groups=[...new Set(runs.map(groupId))];
+groups.forEach(g=>{const [a,b,seed]=g.split("-");$("group").add(new Option("第 "+a+"–"+b+" 天 · 种子 "+seed,g))});
+function group(){
+ const list=runs.filter(r=>groupId(r)===$("group").value);
+ const first=list[0].days[0].天;
+ text("hint",first===1?"点击路线查看每天的营业情况。各路线从同一随机种子开局。":list.some(r=>r.run.policy==="idle")?"三组从同一份结算档继续。员工代做组仅在两天之间采购和排班。":"沿用第 "+(first-1)+" 天的结算档继续经营，保留上次成绩。");
+ root.replaceChildren();
+ list.forEach(r=>{
+  const sum=key=>r.days.reduce((t,d)=>t+d[key],0),end=r.days.at(-1);
+  const tr=tableRow(root,[r.name.split(" · ").at(-1),fmt(sum("成交")),fmt(sum("亲送")),fmt(sum("流失")),money(sum("亲营收入")),money(sum("分店净收益")),money(end.钱包),end.服务分,end.纪念章+"/8",end.宴席||"—"],()=>select(r));
+  tr.dataset.id=r.id
+ });
+ select(list.find(r=>r.run.policy==="expand")||list[0])
+}
+function select(r){
+ const old=days?.[i].天;run=r;days=run.days;
+ for(const tr of root.rows){const on=tr.dataset.id===r.id;tr.classList.toggle("selected",on);tr.querySelector("button").setAttribute("aria-pressed",on)}
+ text("current",r.name.split(" · ").at(-1));$("day").min=days[0].天;$("day").max=days.at(-1).天;
+ const index=days.findIndex(d=>d.天===old);show(index<0?days.length-1:index)
+}
+function plot(){
+ const field=$("metric").value,a=days.map(d=>d[field]),lo=Math.min(0,...a),hi=field==="服务分"?100:Math.max(...a,1);
+ const X=j=>52+437*j/Math.max(1,a.length-1),Y=v=>140-105*(v-lo)/(hi-lo);
+ let svg="";
+ for(const tick of [...new Set([hi,0,lo])]){
+  const h=Y(tick);
+  svg+='<path d="M52 '+h+' H489" stroke="#e1cfb5"/><text x="46" y="'+(h+4)+'" text-anchor="end">'+fmt(tick)+'</text>'
+ }
+ const pts=a.map((v,n)=>X(n)+","+Y(v)).join(" "),x=X(i),y=Y(a[i]);
+ svg+='<polyline stroke="#146455" stroke-width="2.5" stroke-linejoin="round" fill="none" points="'+pts+'"/>';
+ svg+='<path stroke="#922f23" stroke-dasharray="4 3" d="M'+x+' 27 V145"/><circle cx="'+x+'" cy="'+y+'" r="5" fill="#922f23" stroke="white" stroke-width="1.5"/>';
+ svg+='<text x="'+Math.min(450,Math.max(68,x))+'" y="18" text-anchor="middle" fill="#922f23" font-size="15" font-weight="bold">'+fmt(a[i])+'</text>';
+ days.forEach((d,n)=>{if(n===0||d.天%6===0&&n>1||n===a.length-1)svg+='<text x="'+X(n)+'" y="165" text-anchor="middle">'+d.天+'</text>'});
+ $("graph").innerHTML='<g font-size="12" fill="#796454">'+svg+'</g>'
+}
+function show(j){
+ stop();i=Math.max(0,Math.min(j,days.length-1));const d=days[i];rows=run.actions[d.天]||[];
+ $("prev").disabled=i===0;$("next").disabled=i===days.length-1;$("day").value=d.天;
+ text("dayValue","第 "+d.天+" 天 · "+d.格局+(d.分区==="是"?" · 分区":""));plot();
+ $("stats").replaceChildren();
+ for(const key of ["成交","亲送","流失","服务分","烧焦","其中未交","亲营收入","分店净收益","钱包"]){
+  const item=document.createElement("div"),value=document.createElement("b"),label=document.createElement("small");
+  label.textContent=key;value.textContent=["亲营收入","分店净收益","钱包"].includes(key)?money(d[key]):d[key];
+  item.append(label,value);$("stats").append(item)
+ }
+ text("note","本日营业 "+d.营业秒数.toFixed(1)+" 秒，另有 "+d.候位离开+" 位候客离开。经营利润 "+money(d.经营利润)+"，现金变化 "+money(d.现金变化)+"。"+(d.宴席?"街坊宴获得「"+d.宴席+"」，已获得 "+d.纪念章+"/8 枚纪念章。":""));
+ $("pos").max=Math.max(0,rows.length-1);$("pos").disabled=rows.length<2;$("play").disabled=rows.length<2;
+ log.replaceChildren();
+ rows.forEach((r,n)=>tableRow(log,[r[0].toFixed(2)+" 秒",(r[1]==="交互"?"":r[1]+" · ")+r[2],r[3],r[4]],()=>seek(n)));
+ step(0)
+}
+function step(n){
+ if(log.rows[k])log.rows[k].className="";
+ k=Math.max(0,Math.min(n,rows.length-1));const r=rows[k];
+ $("pos").value=k;$("back").disabled=k===0;$("forward").disabled=k>=rows.length-1;
+ text("counter",r?"第 "+(k+1)+" / "+rows.length+" 次":"当天无玩家操作");
+ text("station",r?r[1]+" · "+r[2]:"未记录交互");text("second",r?r[0].toFixed(2)+" 秒":"");
+ text("hand",r?r[3]+"　→　"+r[4]:"这一天由员工独立操作。");
+ text("coords",r?"站位　X "+r[5]+"　Y "+r[6]:"");
+ if(r){const tr=log.rows[k],box=$("steps");tr.className="selected";
+  const y=tr.getBoundingClientRect().top-box.getBoundingClientRect().top;
+  if(k===0)box.scrollTop=0;else if(y<41||y+tr.offsetHeight>box.clientHeight)box.scrollTop+=y-72}
+}
+function stop(){clearTimeout(timer);timer=null;text("play","播放")}
+function seek(n){stop();step(n)}
+function advance(){
+ if(!rows[k+1]){stop();return}
+ text("play","暂停");
+ timer=setTimeout(()=>{step(k+1);advance()},(rows[k+1][0]-rows[k][0])*1000/Number($("speed").value))
+}
+$("play").onclick=()=>{if(timer!==null){stop();return}if(k===rows.length-1)step(0);advance()};
+$("day").oninput=e=>show(Number(e.target.value)-days[0].天);$("pos").oninput=e=>seek(Number(e.target.value));
+$("prev").onclick=()=>show(i-1);$("next").onclick=()=>show(i+1);
+$("back").onclick=()=>seek(k-1);$("forward").onclick=()=>seek(k+1);
+$("graph").onclick=e=>{const el=e.currentTarget,b=el.getBoundingClientRect();show(Math.round(((e.clientX-b.left)*500/b.width-52)/437*(days.length-1)))};
+$("metric").onchange=plot;$("group").onchange=group;
+if(runs.length){text("sample",runs.length+" 组试玩　·　"+runs.reduce((n,r)=>n+r.days.length,0)+" 个营业日　·　Godot "+runs[0].run.version.split("-")[0]);group()}
+</script>
+</html>

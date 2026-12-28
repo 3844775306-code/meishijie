@@ -1,0 +1,19 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://actors/helper/helper.gd" id="1_helper"]
+
+[node name="Helper" type="Node2D"]
+position = Vector2(790, 470)
+script = ExtResource("1_helper")
+
+[node name="Tag" type="Label" parent="."]
+offset_left = -40.0
+offset_top = -108.0
+offset_right = 40.0
+offset_bottom = -86.0
+theme_override_colors/font_color = Color(0.949, 0.71, 0.267, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 0.75)
+theme_override_constants/outline_size = 4
+theme_override_font_sizes/font_size = 14
+text = "小工"
+horizontal_alignment = 1

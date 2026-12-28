@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemDef" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://data/item_def.gd" id="1_item"]
+[ext_resource type="Texture2D" path="res://assets/textures/item_potato.png" id="icon_potato"]
+
+[resource]
+script = ExtResource("1_item")
+id = &"potato"
+display_name = "土豆"
+color = Color(0.72, 0.55, 0.32, 1)
+price = 0
+cost = 2
+icon = ExtResource("icon_potato")

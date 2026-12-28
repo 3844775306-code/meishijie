@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemDef" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://data/item_def.gd" id="1_item"]
+[ext_resource type="Texture2D" path="res://assets/textures/item_fried_egg.png" id="icon"]
+
+[resource]
+script = ExtResource("1_item")
+id = &"fried_egg"
+display_name = "煎蛋"
+color = Color(0.98, 0.86, 0.50, 1)
+price = 0
+patience_bonus = 0.0
+icon = ExtResource("icon")

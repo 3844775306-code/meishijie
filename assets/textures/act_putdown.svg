@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="orange" x2="0" y2="1"><stop stop-color="#ffbe48"/><stop offset=".55" stop-color="#ff8b27"/><stop offset="1" stop-color="#ed5211"/></linearGradient>
+    <linearGradient id="oak" x2=".3" y2="1"><stop stop-color="#ffe4a3"/><stop offset="1" stop-color="#f79b45"/></linearGradient>
+    <linearGradient id="paper" x2="0" y2="1"><stop stop-color="#fffdf4"/><stop offset="1" stop-color="#ffdeb0"/></linearGradient>
+    <linearGradient id="hands" x2="0" y2="1"><stop stop-color="#ffe0b2"/><stop offset="1" stop-color="#ff9963"/></linearGradient>
+    <g id="hand" stroke="#692705" stroke-linejoin="round" stroke-width="2.6">
+      <path d="M6 91Q7 75 15 70L24 63Q30 61 28 69L21 78Q33 68 35 75Q37 80 29 89L23 100Z" fill="url(#hands)"/>
+      <path d="M1 100L7 89Q9 86 12 88L28 98L21 111Z" fill="url(#oak)"/>
+      <path d="M8 93L23 102" stroke="#fff0bf" stroke-width="2"/>
+    </g>
+  </defs>
+  <ellipse cx="64" cy="112" rx="39" ry="6" fill="#87340e" opacity=".3"/>
+  <g stroke="#642609" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M31 61L100 62L98 103Q98 107 92 107H36Q31 107 31 102Z" fill="url(#paper)"/>
+    <path d="M65 69V104M33 87H65" stroke="#bb642c" stroke-width="2"/>
+    <rect x="71" y="76" width="22" height="24" rx="3" fill="#ba632e" stroke-width="2"/>
+    <path d="M75 87H89M75 94H89" stroke="#ffdda2"/>
+    <circle cx="48" cy="79" r="2.6" fill="#ed6518" stroke-width="1.6"/>
+    <path d="M24 61L34 49Q36 47 39 47H89Q93 47 95 50L104 61V67Q104 70 100 70H28Q24 70 24 66Z" fill="url(#oak)"/>
+    <path d="M28 61H100" stroke="#fff4c6" stroke-width="2.5"/>
+    <path d="M54 11Q54 7 58 7H70Q74 7 74 11V29H85Q91 29 86 35L67 54Q64 57 61 54L42 35Q37 29 43 29H54Z" fill="url(#orange)" stroke-width="5"/>
+    <path d="M59 25V13H68M50 35L62 47" stroke="#ffeaa1" stroke-width="3"/>
+  </g>
+  <use xlink:href="#hand"/><use xlink:href="#hand" transform="translate(128 0) scale(-1 1)"/>
+</svg>

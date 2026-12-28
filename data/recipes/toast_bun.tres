@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="Recipe" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://data/recipe.gd" id="1_recipe"]
+[ext_resource type="Resource" path="res://data/items/bun.tres" id="2_out"]
+
+[resource]
+script = ExtResource("1_recipe")
+inputs = Array[StringName]([&"bun_raw"])
+output_item = ExtResource("2_out")
+process_time = 2.0
+burn_time = 5.0

@@ -1,0 +1,43 @@
+# Godot 缓存与导入中间产物
+.godot/
+*.translation
+
+# 导出 / 构建产物（网页版 pck 有 80+ MB，且能一条命令重新导出）
+build/
+export/
+
+# 截图与临时验证图（每轮都会重拍）
+screenshots/*.png
+screenshots/*.import
+screenshots/**/*.png
+screenshots/**/*.import
+!screenshots/.gitkeep
+
+# 本地临时目录
+tmp/
+
+# 清理回收站（tools/cleanup_project.ps1 先搬后删，这里只是兜底）
+.trash/
+
+# 生成原图：成品贴图在 assets/textures/，这些大图不再入库
+assets/source/
+assets/textures/source/
+
+# 系统与编辑器杂物
+Thumbs.db
+desktop.ini
+.DS_Store
+*.tmp
+*.log
+
+# 本地工具缓存（playwright 无头验证用，几百 MB）
+.cache/
+
+# 本机发布签名仅由应用维护者保管
+.release-private/
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.idsig
+export_credentials.cfg

@@ -1,0 +1,405 @@
+[gd_scene load_steps=55 format=3]
+
+[ext_resource type="Script" path="res://systems/day_cycle/main.gd" id="1_main"]
+[ext_resource type="Script" path="res://scenes/islands.gd" id="40_islands"]
+[ext_resource type="Script" path="res://systems/terrain/split_kitchen.gd" id="50_split"]
+[ext_resource type="Script" path="res://systems/theme/chapter_theme.gd" id="51_theme"]
+[ext_resource type="PackedScene" path="res://actors/player/player.tscn" id="2_player"]
+[ext_resource type="Script" path="res://systems/action/player_actions.gd" id="8_actions"]
+[ext_resource type="PackedScene" path="res://stations/station.tscn" id="3_station"]
+[ext_resource type="PackedScene" path="res://ui/hud.tscn" id="4_hud"]
+[ext_resource type="Script" path="res://systems/order/order_manager.gd" id="5_orders"]
+[ext_resource type="PackedScene" path="res://actors/customer/customer.tscn" id="6_customer"]
+[ext_resource type="PackedScene" path="res://actors/helper/helper.tscn" id="7_helper"]
+[ext_resource type="Resource" path="res://data/items/potato.tres" id="7_potato"]
+[ext_resource type="Resource" path="res://data/recipes/cut_potato.tres" id="8_cut"]
+[ext_resource type="Resource" path="res://data/recipes/fry_strip.tres" id="9_fry_strip"]
+[ext_resource type="Resource" path="res://data/items/chicken_raw.tres" id="10_chicken"]
+[ext_resource type="Resource" path="res://data/recipes/fry_chicken.tres" id="11_fry_chicken"]
+[ext_resource type="Resource" path="res://data/items/bun_raw.tres" id="12_bun_raw"]
+[ext_resource type="Resource" path="res://data/recipes/toast_bun.tres" id="13_toast_bun"]
+[ext_resource type="Resource" path="res://data/items/patty_raw.tres" id="14_patty_raw"]
+[ext_resource type="Resource" path="res://data/recipes/grill_patty.tres" id="15_grill_patty"]
+[ext_resource type="Resource" path="res://data/recipes/assemble_burger.tres" id="16_assemble"]
+[ext_resource type="Resource" path="res://data/items/lettuce.tres" id="17_lettuce"]
+[ext_resource type="Texture2D" path="res://assets/textures/floor_tile.png" id="18_floor"]
+[ext_resource type="Texture2D" path="res://assets/textures/ui_block.png" id="20_block"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_box_potato.png" id="20_art_potato"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_box_chicken.png" id="21_art_chicken"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_box_bun.png" id="22_art_bun"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_box_patty.png" id="23_art_patty"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_box_lettuce.png" id="24_art_lettuce"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_board.png" id="25_art_board"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_toaster.png" id="26_art_toaster"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_grill.png" id="27_art_grill"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_fryer.png" id="28_art_fryer"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_assemble.png" id="29_art_assemble"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_delivery.png" id="30_art_delivery"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_sink.png" id="31_art_sink"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_trash.png" id="32_art_trash"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_rack.png" id="33_art_rack"]
+[ext_resource type="Resource" path="res://data/items/cola_cup.tres" id="34_cola_cup"]
+[ext_resource type="Resource" path="res://data/recipes/brew_cola.tres" id="35_brew_cola"]
+[ext_resource type="Resource" path="res://data/items/onion_raw.tres" id="36_onion_raw"]
+[ext_resource type="Resource" path="res://data/recipes/fry_onion.tres" id="37_fry_onion"]
+[ext_resource type="Resource" path="res://data/items/cone.tres" id="38_cone"]
+[ext_resource type="Resource" path="res://data/recipes/freeze_cone.tres" id="39_freeze_cone"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_drink.png" id="41_art_drink"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_icecream.png" id="42_art_icecream"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_onion.png" id="43_art_onion"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_flour.png" id="44_art_flour"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_box_steak.png" id="45_art_steakbox"]
+[ext_resource type="Resource" path="res://data/items/chicken_steak_raw.tres" id="46_steak_raw"]
+[ext_resource type="Resource" path="res://data/recipes/fry_steak.tres" id="47_fry_steak"]
+[ext_resource type="Resource" path="res://data/recipes/flour_steak.tres" id="48_flour_steak"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_wok.png" id="60_art_wok"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_ricecooker.png" id="61_art_ricecooker"]
+[ext_resource type="Resource" path="res://data/items/rice_raw.tres" id="62_rice_raw"]
+[ext_resource type="Resource" path="res://data/items/tomato.tres" id="63_tomato"]
+[ext_resource type="Resource" path="res://data/items/egg.tres" id="64_egg"]
+[ext_resource type="Resource" path="res://data/recipes/cook_rice.tres" id="65_cook_rice"]
+[ext_resource type="Resource" path="res://data/recipes/stir_fried_rice.tres" id="66_stir_fried_rice"]
+[ext_resource type="Resource" path="res://data/recipes/stir_tomato_egg.tres" id="67_stir_tomato_egg"]
+[ext_resource type="Resource" path="res://data/recipes/stir_kungpao.tres" id="68_stir_kungpao"]
+[ext_resource type="Resource" path="res://data/recipes/assemble_chicken_rice.tres" id="69_assemble_chicken_rice"]
+[ext_resource type="Resource" path="res://data/recipes/fry_egg.tres" id="74_fry_egg"]
+[ext_resource type="Resource" path="res://data/recipes/stir_onion_egg.tres" id="75_stir_onion_egg"]
+[ext_resource type="Resource" path="res://data/recipes/stir_tomato_chicken.tres" id="76_stir_tomato_chicken"]
+[ext_resource type="Resource" path="res://data/recipes/stir_potato_shred.tres" id="77_stir_potato_shred"]
+[ext_resource type="Resource" path="res://data/recipes/stir_chicken_fried_rice.tres" id="78_stir_chicken_fried_rice"]
+[ext_resource type="Resource" path="res://data/recipes/assemble_egg_burger.tres" id="79_assemble_egg_burger"]
+[ext_resource type="Resource" path="res://data/recipes/assemble_double_burger.tres" id="80_assemble_double_burger"]
+[ext_resource type="Resource" path="res://data/recipes/assemble_nugget_rice.tres" id="81_assemble_nugget_rice"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_box_rice.png" id="70_art_ricebox"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_box_tomato.png" id="71_art_tomatobox"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_box_egg.png" id="72_art_eggbox"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_box_cup.png" id="73_art_cupbox"]
+[ext_resource type="Texture2D" path="res://assets/textures/st_tray.png" id="90_art_tray"]
+
+
+[sub_resource type="Gradient" id="Gradient_cs"]
+offsets = PackedFloat32Array(0, 1)
+colors = PackedColorArray(0, 0, 0, 0.5, 0, 0, 0, 0)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_cs"]
+gradient = SubResource("Gradient_cs")
+width = 8
+height = 128
+fill = 0
+fill_from = Vector2(0.5, 0)
+fill_to = Vector2(0.5, 1)
+
+[sub_resource type="Gradient" id="Gradient_lamp"]
+offsets = PackedFloat32Array(0, 0.3, 0.66, 1)
+colors = PackedColorArray(1, 1, 1, 1, 1, 1, 1, 0.6, 1, 1, 1, 0.16, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_lamp"]
+gradient = SubResource("Gradient_lamp")
+width = 256
+height = 256
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(1, 0.5)
+
+[node name="Main" type="Node2D"]
+script = ExtResource("1_main")
+
+[node name="Floor" type="TextureRect" parent="."]
+offset_left = 0.0
+offset_top = 0.0
+offset_right = 1280.0
+offset_bottom = 960
+mouse_filter = 2
+modulate = Color(0.845, 0.825, 0.785, 1)
+texture = ExtResource("18_floor")
+expand_mode = 1
+stretch_mode = 1
+texture_repeat = 2
+
+[node name="Islands" type="Node2D" parent="."]
+modulate = Color(1.07, 1.05, 1.0, 1)
+script = ExtResource("40_islands")
+
+[node name="Night" type="CanvasModulate" parent="."]
+color = Color(0.92, 0.91, 0.89, 1)
+
+[node name="Lights" type="Node2D" parent="."]
+
+[node name="CounterLamp" type="PointLight2D" parent="Lights"]
+position = Vector2(864, 234)
+color = Color(1, 0.9, 0.74, 1)
+energy = 0.12
+texture = SubResource("GradientTexture2D_lamp")
+texture_scale = 4.2
+
+[node name="IslandLamp" type="PointLight2D" parent="Lights"]
+position = Vector2(640, 676)
+color = Color(1, 0.92, 0.78, 1)
+energy = 0.08
+texture = SubResource("GradientTexture2D_lamp")
+texture_scale = 3.6
+
+[node name="FryerLamp" type="PointLight2D" parent="Lights"]
+position = Vector2(44, 564)
+color = Color(1, 0.86, 0.66, 1)
+energy = 0.10
+texture = SubResource("GradientTexture2D_lamp")
+texture_scale = 3.2
+
+[node name="CrateLamp" type="PointLight2D" parent="Lights"]
+position = Vector2(560, 940)
+color = Color(1, 0.9, 0.74, 1)
+energy = 0.10
+texture = SubResource("GradientTexture2D_lamp")
+texture_scale = 4.4
+
+[node name="LampQueue" type="PointLight2D" parent="Lights"]
+position = Vector2(864, 180)
+color = Color(1, 0.8, 0.6, 1)
+energy = 0.12
+texture = SubResource("GradientTexture2D_lamp")
+texture_scale = 2.6
+
+[node name="Stations" type="Node2D" parent="."]
+
+[node name="PotatoBox" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(288, 928)
+label_text = "土豆箱"
+mode = 0
+art = ExtResource("20_art_potato")
+source_item = ExtResource("7_potato")
+
+[node name="ChickenBox" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(416, 928)
+label_text = "鸡块箱"
+mode = 0
+art = ExtResource("21_art_chicken")
+source_item = ExtResource("10_chicken")
+
+[node name="BunBox" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(544, 928)
+label_text = "面包篮"
+mode = 0
+art = ExtResource("22_art_bun")
+source_item = ExtResource("12_bun_raw")
+
+[node name="PattyBox" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(672, 928)
+label_text = "肉饼箱"
+mode = 0
+art = ExtResource("23_art_patty")
+source_item = ExtResource("14_patty_raw")
+
+[node name="LettuceBox" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(800, 928)
+label_text = "生菜筐"
+mode = 0
+art = ExtResource("24_art_lettuce")
+source_item = ExtResource("17_lettuce")
+
+[node name="CuttingBoard" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(544, 672)
+label_text = "切板"
+mode = 1
+needs_company = true
+recipes = [ExtResource("8_cut")]
+art = ExtResource("25_art_board")
+
+[node name="Toaster" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(608, 672)
+label_text = "烤台"
+mode = 1
+needs_company = true
+recipes = [ExtResource("13_toast_bun")]
+steam = true
+art = ExtResource("26_art_toaster")
+
+[node name="Grill" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(1248, 544)
+label_text = "煎台"
+mode = 1
+needs_company = true
+recipes = [ExtResource("15_grill_patty"), ExtResource("74_fry_egg")]
+steam = true
+art = ExtResource("27_art_grill")
+
+[node name="Fryer" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(32, 544)
+label_text = "炸锅"
+mode = 1
+needs_company = true
+recipes = [ExtResource("9_fry_strip"), ExtResource("11_fry_chicken"), ExtResource("37_fry_onion"), ExtResource("47_fry_steak")]
+art = ExtResource("28_art_fryer")
+steam = true
+bubbles = true
+
+[node name="Fryer2" parent="Stations" instance=ExtResource("3_station")]
+visible = false
+position = Vector2(32, 736)
+label_text = "炸锅 2 号"
+mode = 1
+needs_company = true
+recipes = [ExtResource("9_fry_strip"), ExtResource("11_fry_chicken"), ExtResource("37_fry_onion"), ExtResource("47_fry_steak")]
+art = ExtResource("28_art_fryer")
+steam = true
+bubbles = true
+
+[node name="Assemble" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(1248, 736)
+label_text = "组装台"
+mode = 1
+needs_company = true
+recipes = [ExtResource("16_assemble"), ExtResource("69_assemble_chicken_rice"), ExtResource("79_assemble_egg_burger"), ExtResource("80_assemble_double_burger"), ExtResource("81_assemble_nugget_rice")]
+art = ExtResource("29_art_assemble")
+
+[node name="OnionBox" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(352, 928)
+label_text = "洋葱筐"
+mode = 0
+art = ExtResource("43_art_onion")
+source_item = ExtResource("36_onion_raw")
+
+[node name="DrinkMachine" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(1248, 672)
+label_text = "饮料机"
+mode = 1
+recipes = [ExtResource("35_brew_cola")]
+art = ExtResource("41_art_drink")
+
+[node name="IceCreamMachine" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(32, 672)
+label_text = "甜筒机"
+mode = 1
+recipes = [ExtResource("39_freeze_cone")]
+art = ExtResource("42_art_icecream")
+steam = true
+
+[node name="SteakBox" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(224, 928)
+label_text = "鸡排箱"
+mode = 0
+art = ExtResource("45_art_steakbox")
+source_item = ExtResource("46_steak_raw")
+
+[node name="FlourStation" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(608, 928)
+label_text = "裹粉台"
+mode = 1
+recipes = [ExtResource("48_flour_steak")]
+art = ExtResource("44_art_flour")
+
+[node name="Wok" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(480, 672)
+label_text = "炒锅"
+mode = 1
+needs_company = true
+recipes = [ExtResource("66_stir_fried_rice"), ExtResource("67_stir_tomato_egg"), ExtResource("68_stir_kungpao"), ExtResource("75_stir_onion_egg"), ExtResource("76_stir_tomato_chicken"), ExtResource("77_stir_potato_shred"), ExtResource("78_stir_chicken_fried_rice")]
+steam = true
+art = ExtResource("60_art_wok")
+
+[node name="RiceCooker" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(800, 672)
+label_text = "电饭煲"
+mode = 1
+recipes = [ExtResource("65_cook_rice")]
+steam = true
+art = ExtResource("61_art_ricecooker")
+
+[node name="RiceBox" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(160, 928)
+label_text = "米袋"
+mode = 0
+source_item = ExtResource("62_rice_raw")
+art = ExtResource("70_art_ricebox")
+
+[node name="TomatoBox" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(96, 928)
+label_text = "番茄筐"
+mode = 0
+source_item = ExtResource("63_tomato")
+art = ExtResource("71_art_tomatobox")
+
+[node name="EggBox" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(32, 928)
+label_text = "鸡蛋筐"
+mode = 0
+source_item = ExtResource("64_egg")
+art = ExtResource("72_art_eggbox")
+
+[node name="CupBox" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(992, 928)
+label_text = "纸杯架"
+mode = 0
+source_item = ExtResource("34_cola_cup")
+art = ExtResource("73_art_cupbox")
+
+[node name="PlateRack" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(864, 928)
+label_text = "盘子架"
+mode = 4
+art = ExtResource("33_art_rack")
+
+[node name="Sink" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(928, 928)
+label_text = "水槽"
+mode = 3
+art = ExtResource("31_art_sink")
+
+[node name="Trash" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(480, 928)
+label_text = "垃圾桶"
+mode = 5
+art = ExtResource("32_art_trash")
+
+[node name="Tray" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(672, 672)
+visible = false
+label_text = "托盘"
+mode = 6
+art = ExtResource("90_art_tray")
+
+[node name="DeliveryZone" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(864, 416)
+label_text = "出餐口"
+show_name = false
+mode = 2
+art = ExtResource("30_art_delivery")
+
+[node name="DeliveryZone2" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(1088, 416)
+label_text = "出餐口"
+show_name = false
+visible = false
+mode = 2
+art = ExtResource("30_art_delivery")
+
+[node name="DeliveryZone3" parent="Stations" instance=ExtResource("3_station")]
+position = Vector2(544, 416)
+label_text = "出餐口"
+show_name = false
+visible = false
+mode = 2
+art = ExtResource("30_art_delivery")
+
+[node name="Customers" type="Node2D" parent="."]
+
+[node name="Split" type="Node2D" parent="."]
+script = ExtResource("50_split")
+
+[node name="Theme" type="Node2D" parent="."]
+script = ExtResource("51_theme")
+
+[node name="Player" parent="." instance=ExtResource("2_player") groups=["watchers"]]
+position = Vector2(544, 788)
+
+[node name="Actions" type="Node" parent="."]
+script = ExtResource("8_actions")
+
+[node name="Orders" type="Node" parent="."]
+script = ExtResource("5_orders")
+customer_scene = ExtResource("6_customer")
+
+[node name="Helper" parent="." instance=ExtResource("7_helper")]
+position = Vector2(1024, 828)
+
+[node name="HUD" parent="." instance=ExtResource("4_hud")]

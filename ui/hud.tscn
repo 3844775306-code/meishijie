@@ -1,0 +1,269 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://ui/hud.gd" id="1_hud"]
+[ext_resource type="PackedScene" path="res://ui/tutorial.tscn" id="2_tutorial"]
+[ext_resource type="Script" path="res://ui/quests.gd" id="3_quests"]
+
+[sub_resource type="Gradient" id="Gradient_top"]
+offsets = PackedFloat32Array(0, 0.55, 1)
+colors = PackedColorArray(0.973, 0.929, 0.871, 0.94, 0.973, 0.929, 0.871, 0.72, 0.973, 0.929, 0.871, 0)
+
+[sub_resource type="GradientTexture2D" id="GradientTexture2D_top"]
+gradient = SubResource("Gradient_top")
+width = 8
+height = 128
+fill = 0
+fill_from = Vector2(0.5, 0)
+fill_to = Vector2(0.5, 1)
+
+[node name="HUD" type="CanvasLayer"]
+script = ExtResource("1_hud")
+
+[node name="Root" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 0
+offset_right = 1280.0
+offset_bottom = 960.0
+mouse_filter = 2
+
+[node name="TopBar" type="TextureRect" parent="Root"]
+layout_mode = 0
+offset_right = 1280.0
+offset_bottom = 120.0
+mouse_filter = 2
+texture = SubResource("GradientTexture2D_top")
+expand_mode = 1
+stretch_mode = 0
+
+[node name="Money" type="Label" parent="Root/TopBar"]
+layout_mode = 0
+offset_left = 40.0
+offset_top = 10.0
+offset_right = 152.0
+offset_bottom = 58.0
+theme_override_colors/font_color = Color(0.929, 0.529, 0.133, 1)
+theme_override_colors/font_outline_color = Color(1, 0.988, 0.961, 1)
+theme_override_constants/outline_size = 4
+theme_override_font_sizes/font_size = 28
+text = "¥ 0"
+vertical_alignment = 1
+
+[node name="TimeBar" type="ProgressBar" parent="Root"]
+layout_mode = 0
+offset_left = 468.0
+offset_top = 20.0
+offset_right = 792.0
+offset_bottom = 30.0
+value = 100.0
+show_percentage = false
+
+[node name="TimeLabel" type="Label" parent="Root"]
+layout_mode = 0
+offset_left = 468.0
+offset_top = 32.0
+offset_right = 792.0
+offset_bottom = 56.0
+theme_override_colors/font_color = Color(0.482, 0.4, 0.325, 1)
+theme_override_font_sizes/font_size = 15
+text = "第 1 天 · 120 秒"
+horizontal_alignment = 1
+
+[node name="HandCard" type="Panel" parent="Root"]
+layout_mode = 0
+offset_left = 24.0
+offset_top = 68.0
+offset_right = 184.0
+offset_bottom = 104.0
+mouse_filter = 2
+
+[node name="Swatch" type="TextureRect" parent="Root/HandCard"]
+layout_mode = 0
+offset_left = 8.0
+offset_top = 7.0
+offset_right = 34.0
+offset_bottom = 33.0
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Hand" type="Label" parent="Root/HandCard"]
+layout_mode = 0
+offset_left = 38.0
+offset_top = 2.0
+offset_right = 152.0
+offset_bottom = 34.0
+theme_override_font_sizes/font_size = 14
+text = "空手"
+vertical_alignment = 1
+clip_text = true
+
+[node name="PromptBox" type="PanelContainer" parent="Root"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.5
+anchor_top = 0.0
+anchor_right = 0.5
+anchor_bottom = 0.0
+offset_left = -200.0
+offset_top = 78.0
+offset_right = 200.0
+offset_bottom = 118.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Prompt" type="Label" parent="Root/PromptBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 17
+text = ""
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Toast" type="Label" parent="Root"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.5
+anchor_top = 0.0
+anchor_right = 0.5
+anchor_bottom = 0.0
+offset_left = -280.0
+offset_top = 186.0
+offset_right = 280.0
+offset_bottom = 222.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_colors/font_color = Color(0.929, 0.494, 0.129, 1)
+theme_override_colors/font_outline_color = Color(1, 0.988, 0.961, 0.96)
+theme_override_constants/outline_size = 7
+theme_override_font_sizes/font_size = 20
+text = ""
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Result" type="Control" parent="Root"]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Dim" type="ColorRect" parent="Root/Result"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.235, 0.176, 0.125, 0.45)
+
+[node name="Card" type="PanelContainer" parent="Root/Result"]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -310.0
+offset_top = -326.0
+offset_right = 310.0
+offset_bottom = 326.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Box" type="VBoxContainer" parent="Root/Result/Card"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="Root/Result/Card/Box"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.294, 0.208, 0.141, 1)
+theme_override_font_sizes/font_size = 34
+text = "打烊了"
+horizontal_alignment = 1
+
+[node name="Stats" type="GridContainer" parent="Root/Result/Card/Box"]
+layout_mode = 2
+theme_override_constants/h_separation = 24
+theme_override_constants/v_separation = 4
+columns = 2
+
+[node name="MenuLabel" type="Label" parent="Root/Result/Card/Box"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.545, 0.463, 0.388, 1)
+theme_override_font_sizes/font_size = 15
+text = "今天卖什么（勾掉的明天不接单）"
+horizontal_alignment = 1
+
+[node name="MenuRow" type="HBoxContainer" parent="Root/Result/Card/Box"]
+layout_mode = 2
+theme_override_constants/separation = 20
+alignment = 1
+
+[node name="StockLabel" type="Label" parent="Root/Result/Card/Box"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.545, 0.463, 0.388, 1)
+theme_override_font_sizes/font_size = 15
+text = "开张前进货（每箱 10 个，卖不完留到明天）"
+horizontal_alignment = 1
+
+[node name="StockRow" type="HBoxContainer" parent="Root/Result/Card/Box"]
+layout_mode = 2
+theme_override_constants/separation = 6
+alignment = 1
+[node name="Upgrades" type="VBoxContainer" parent="Root/Result/Card/Box"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="BuyHelper" type="Button" parent="Root/Result/Card/Box/Upgrades"]
+layout_mode = 2
+text = "雇一个小工 ¥180"
+
+[node name="BuyFryer" type="Button" parent="Root/Result/Card/Box/Upgrades"]
+layout_mode = 2
+text = "再买一口炸锅 ¥150"
+
+[node name="BuySpeed" type="Button" parent="Root/Result/Card/Box/Upgrades"]
+layout_mode = 2
+text = "练手速 ¥100"
+
+[node name="BuyPatience" type="Button" parent="Root/Result/Card/Box/Upgrades"]
+layout_mode = 2
+text = "招呼客人 ¥80"
+
+[node name="Hint" type="Label" parent="Root/Result/Card/Box"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.482, 0.4, 0.325, 1)
+theme_override_font_sizes/font_size = 16
+text = "手上还有 ¥0"
+horizontal_alignment = 1
+
+[node name="NextDay" type="Button" parent="Root/Result/Card/Box"]
+layout_mode = 2
+text = "开第 2 天"
+
+[node name="Wipe" type="Button" parent="Root/Result/Card/Box"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 13
+text = "重开一局（清档）"
+[node name="GuideBtn" type="Button" parent="Root"]
+layout_mode = 0
+offset_left = 1134.0
+offset_top = 12.0
+offset_right = 1256.0
+offset_bottom = 50.0
+theme_override_font_sizes/font_size = 18
+text = "?"
+
+[node name="Tutorial" parent="Root" instance=ExtResource("2_tutorial")]
+
+[node name="Quests" type="Control" parent="Root"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("3_quests")

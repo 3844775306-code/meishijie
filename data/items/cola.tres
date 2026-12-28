@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemDef" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://data/item_def.gd" id="1_item"]
+[ext_resource type="Texture2D" path="res://assets/textures/item_cola.png" id="icon_cola"]
+
+[resource]
+script = ExtResource("1_item")
+id = &"cola"
+display_name = "冰可乐"
+color = Color(0.42, 0.24, 0.15, 1)
+price = 12
+patience_bonus = 2.0
+icon = ExtResource("icon_cola")

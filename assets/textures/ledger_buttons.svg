@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
+  <defs>
+    <linearGradient id="brass" x2="0" y2="1">
+      <stop stop-color="#fff1a9"/>
+      <stop offset=".2" stop-color="#ffbb36"/>
+      <stop offset=".72" stop-color="#e78b15"/>
+      <stop offset="1" stop-color="#ffc558"/>
+    </linearGradient>
+    <linearGradient id="lacquer" x2="0" y2="1">
+      <stop stop-color="#df4420"/>
+      <stop offset=".38" stop-color="#bf2912"/>
+      <stop offset="1" stop-color="#931c0e"/>
+    </linearGradient>
+    <linearGradient id="maple" x2="0" y2="1">
+      <stop stop-color="#fff9e4"/>
+      <stop offset=".58" stop-color="#ffedc9"/>
+      <stop offset="1" stop-color="#f5d599"/>
+    </linearGradient>
+  </defs>
+  <!-- Opening action. Keep the corners and the foot within the 21px caps. -->
+  <rect width="160" height="64" rx="20" fill="#7c3414"/>
+  <rect x="1" y="1" width="158" height="59" rx="19" fill="url(#brass)"/>
+  <rect x="4" y="4" width="152" height="53" rx="16" fill="#92230d"/>
+  <rect x="5" y="5" width="150" height="51" rx="15" fill="url(#lacquer)"/>
+  <rect x="7.5" y="7.5" width="145" height="46" rx="12.5" stroke="#fda352" fill="none"/>
+  <path d="M11 13Q14 9 20 9H140Q146 9 149 13" fill="none" stroke="#ffcc78" stroke-linecap="round"/>
+  <!-- Secondary and selected controls share the same footprint. -->
+  <g transform="translate(0 64)">
+    <rect width="160" height="48" rx="10" fill="#ac6935"/>
+    <rect x="1" y="1" width="158" height="45" rx="9" fill="#edbc7c"/>
+    <rect x="1" y="1" width="158" height="43" rx="9" fill="#fff9e6"/>
+    <rect x="2" y="3" width="156" height="41" rx="8" fill="url(#maple)"/>
+  </g>
+  <g transform="translate(0 112)">
+    <rect width="160" height="48" rx="10" fill="#953d12"/>
+    <rect x="1" y="1" width="158" height="45" rx="9" fill="url(#brass)"/>
+    <rect x="3" y="3" width="154" height="41" rx="7" fill="url(#lacquer)"/>
+    <path d="M5 10Q5 5 10 5H150Q155 5 155 10" stroke="#ff8952" fill="none"/>
+  </g>
+</svg>

@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="ItemDef" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://data/item_def.gd" id="1_item"]
+[ext_resource type="Texture2D" path="res://assets/textures/item_chicken_steak_floured.png" id="icon_steak_flour"]
+
+[resource]
+script = ExtResource("1_item")
+id = &"chicken_steak_floured"
+display_name = "裹粉鸡排"
+color = Color(0.95, 0.90, 0.80, 1)
+price = 0
+icon = ExtResource("icon_steak_flour")

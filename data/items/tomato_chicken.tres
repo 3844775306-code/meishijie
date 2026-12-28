@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="ItemDef" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://data/item_def.gd" id="1_item"]
+[ext_resource type="Texture2D" path="res://assets/textures/item_tomato_chicken.png" id="icon"]
+
+[resource]
+script = ExtResource("1_item")
+id = &"tomato_chicken"
+display_name = "番茄鸡丁"
+color = Color(0.85, 0.42, 0.30, 1)
+price = 0
+patience_bonus = 9.0
+needs_plate = true
+icon = ExtResource("icon")

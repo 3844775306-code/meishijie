@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ItemDef" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://data/item_def.gd" id="1_item"]
+[ext_resource type="Texture2D" path="res://assets/textures/item_double_burger.png" id="icon"]
+
+[resource]
+script = ExtResource("1_item")
+id = &"double_burger"
+display_name = "双层牛肉堡"
+color = Color(0.80, 0.58, 0.34, 1)
+price = 82
+patience_bonus = 16.0
+icon = ExtResource("icon")
