@@ -1,4 +1,5 @@
 extends CanvasLayer
+const Art := preload("res://ui/journey_style.gd")
 ## HUD：只读 GameState / EventBus，不改任何玩法状态。
 ## 唯一例外是打烊面板上的升级按钮和菜单勾选——它们直接改 GameState 并落盘。
 
@@ -105,7 +106,11 @@ func _ready() -> void:
 
 ## 把默认主题盖成本项目的视觉语言
 func _style() -> void:
-	UIStyle.paint(hand_card, UIStyle.CARD, UIStyle.CARD_EDGE, 18, 1)
+	hand_card.add_theme_stylebox_override("panel",Art.tile(Art.PAPER))
+	money_label.add_theme_color_override("font_color",Art.GOLD)
+	money_label.add_theme_color_override("font_outline_color",Color("0b332e"))
+	money_label.add_theme_constant_override("outline_size",2)
+	time_label.add_theme_color_override("font_color",Art.CREAM)
 	UIStyle.paint_bar(time_bar, UIStyle.GOLD)
 
 	var pill := UIStyle.card(UIStyle.CARD, 20, UIStyle.CARD_EDGE, 1, 14)
@@ -117,23 +122,18 @@ func _style() -> void:
 	prompt_box.add_theme_stylebox_override("panel", pill)
 	prompt_label.add_theme_color_override("font_color", UIStyle.INK)
 
-	var card := UIStyle.card(UIStyle.CARD, 22, UIStyle.CARD_EDGE, 1)
+	var card := preload("res://ui/ledger_style.gd").sheet(12)
 	card.content_margin_left = 32
 	card.content_margin_right = 32
-	card.content_margin_top = 12
-	card.content_margin_bottom = 12
-	card.shadow_color = UIStyle.SHADOW
-	card.shadow_size = 26
-	card.shadow_offset = Vector2(0, 8)
 	result_card.add_theme_stylebox_override("panel", card)
 
 	# 店铺采购：列表行样式，文字靠左，一眼能横着扫（四行，压得紧一点才塞得进 720p）
-	# 皮肤统一走 paint_button_row：和商店、面板里的按钮是同一套渐变+描边
 	for b in [btn_helper, btn_fryer, btn_speed, btn_patience]:
-		UIStyle.paint_button_row(b, 15)
-
-	# 主行动：开下一天，金色实心，和其他按钮区分开（同一套渐变，只换颜色）
-	UIStyle.paint_button(btn_next, UIStyle.GOLD, UIStyle.ON_GOLD, 19)
+		Art.skin(b,Art.HONEY)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.add_theme_font_size_override("font_size",14)
+	Art.skin(btn_next,Art.RED)
+	btn_next.add_theme_font_size_override("font_size",18)
 
 	# 清档：弱化成一行文字，别跟主行动抢注意力
 	for k in ["normal", "hover", "pressed"]:
@@ -144,14 +144,7 @@ func _style() -> void:
 	btn_wipe.add_theme_color_override("font_color", UIStyle.DIM)
 	btn_wipe.add_theme_color_override("font_hover_color", UIStyle.RED)
 
-	# 右上角的「?」：随时能把指南调出来（圆角小方钮，同一套幽灵按钮皮肤）
-	UIStyle.paint_button_ghost(guide_btn, 16)
-	guide_btn.add_theme_stylebox_override("normal",
-		UIStyle.grad_box(UIStyle.CARD.lightened(0.04), UIStyle.CARD.darkened(0.07), 12, UIStyle.CARD_EDGE, 1, 0))
-	guide_btn.add_theme_stylebox_override("hover",
-		UIStyle.grad_box(UIStyle.CARD.lightened(0.10), UIStyle.CARD, 12, UIStyle.GOLD, 2, 0))
-	guide_btn.add_theme_stylebox_override("pressed",
-		UIStyle.grad_box(UIStyle.BG_SOFT.darkened(0.06), UIStyle.BG_SOFT, 12, UIStyle.GOLD, 2, 0))
+	Art.skin(guide_btn,Art.HONEY)
 
 
 ## 结算卡上的「收摊回主菜单」：存好档再切场景
@@ -160,7 +153,8 @@ func _build_menu_button() -> void:
 	btn_menu.name = "ToMenu"
 	btn_menu.text = "收摊回主菜单"
 	btn_menu.custom_minimum_size = Vector2(0, 38)
-	UIStyle.paint_button_ghost(btn_menu, 16)
+	Art.skin(btn_menu,Art.HONEY)
+	btn_menu.add_theme_font_size_override("font_size",15)
 	btn_menu.pressed.connect(_on_to_menu)
 	btn_next.get_parent().add_child(btn_menu)
 
@@ -183,9 +177,9 @@ func _build_live_ui() -> void:
 	bill_label.size = Vector2(324, 22)
 	bill_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	bill_label.add_theme_font_size_override("font_size", 13)
-	bill_label.add_theme_color_override("font_color", UIStyle.DIM)
-	bill_label.add_theme_color_override("font_outline_color", Color(1, 0.99, 0.96, 1))
-	bill_label.add_theme_constant_override("outline_size", 4)
+	bill_label.add_theme_color_override("font_color",Art.GOLD)
+	bill_label.add_theme_color_override("font_outline_color",Art.TEAL)
+	bill_label.add_theme_constant_override("outline_size", 1)
 	bill_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(bill_label)
 
@@ -228,11 +222,7 @@ func _build_special() -> void:
 	special_panel.position = Vector2(390, 92)
 	special_panel.size = Vector2(500, 32)
 	special_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := UIStyle.card(Color(1.0, 0.92, 0.76, 0.94), 16, UIStyle.GOLD, 2, 0)
-	sb.shadow_color = UIStyle.SHADOW
-	sb.shadow_size = 6
-	sb.shadow_offset = Vector2(0, 2)
-	special_panel.add_theme_stylebox_override("panel", sb)
+	special_panel.add_theme_stylebox_override("panel", Art.tile(Art.WOOD))
 	special_panel.visible = false
 	get_node("Root").add_child(special_panel)
 
@@ -243,7 +233,7 @@ func _build_special() -> void:
 	special_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	special_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	special_label.add_theme_font_size_override("font_size", 13)
-	special_label.add_theme_color_override("font_color", UIStyle.INK)
+	special_label.add_theme_color_override("font_color", Art.CREAM)
 	special_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	special_panel.add_child(special_label)
 
@@ -263,25 +253,21 @@ func set_special(text: String) -> void:
 ## 右「三颗按钮」。三块底板都压在文字下面，读起来是三件事而不是八个数字。
 func _build_top_pills() -> void:
 	var top: Control = get_node("Root/TopBar")
-	var left := _pill("PillLeft", Vector2(22, 8), Vector2(412, 52), Color(1.0, 0.98, 0.94, 0.86), 26)
+	var left := _pill("PillLeft", Vector2(22, 8), Vector2(412, 52))
 	top.add_child(left)
 	top.move_child(left, 0)
-	var mid := _pill("PillMid", Vector2(452, 6), Vector2(356, 78), Color(1.0, 0.98, 0.94, 0.72), 22)
+	var mid := _pill("PillMid", Vector2(452, 6), Vector2(356, 78))
 	top.add_child(mid)
 	top.move_child(mid, 1)
 
 
-func _pill(n: String, pos: Vector2, sz: Vector2, col: Color, radius: int) -> Panel:
+func _pill(n: String, pos: Vector2, sz: Vector2) -> Panel:
 	var p := Panel.new()
 	p.name = n
 	p.position = pos
 	p.size = sz
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := UIStyle.card(col, radius, UIStyle.CARD_EDGE, 1, 0)
-	sb.shadow_color = UIStyle.SHADOW
-	sb.shadow_size = 8
-	sb.shadow_offset = Vector2(0, 2)
-	p.add_theme_stylebox_override("panel", sb)
+	p.add_theme_stylebox_override("panel",Art.tile(Art.JADE))
 	return p
 
 
@@ -297,8 +283,8 @@ func _build_rating() -> void:
 	rating_label.position = Vector2(288, 16)
 	rating_label.size = Vector2(140, 36)
 	rating_label.add_theme_font_size_override("font_size", 17)
-	rating_label.add_theme_color_override("font_outline_color", Color(1, 0.99, 0.96, 1))
-	rating_label.add_theme_constant_override("outline_size", 4)
+	rating_label.add_theme_color_override("font_outline_color", Art.TEAL)
+	rating_label.add_theme_constant_override("outline_size", 1)
 	rating_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	rating_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rating_label.tooltip_text = "店铺口碑：跑单 / 做错菜会掉，多做成几单会涨。分高街上人更多、客人更耐等"
@@ -316,7 +302,7 @@ func _refresh_rating(force := false) -> void:
 	rating_label.text = "口碑 " + txt
 	var r := GameState.rating
 	rating_label.add_theme_color_override("font_color",
-		UIStyle.GREEN if r >= 4.0 else (UIStyle.RED if r < 2.5 else UIStyle.INK))
+		Color("9dffcf") if r >= 4.0 else (Color("ffad91") if r < 2.5 else Art.CREAM))
 
 
 func _top_button(name: String, text: String, pos: Vector2, sz: Vector2, cb: Callable) -> Button:
@@ -326,14 +312,7 @@ func _top_button(name: String, text: String, pos: Vector2, sz: Vector2, cb: Call
 	b.position = pos
 	b.size = sz
 	b.focus_mode = Control.FOCUS_NONE
-	# 顶栏小钮：同一套幽灵按钮皮肤，只是内边距压到 4，塞进 38 像素高的壳里
-	UIStyle.paint_button_ghost(b, 15)
-	for k in ["normal", "hover", "pressed"]:
-		var c := UIStyle.CARD if k == "normal" else UIStyle.CARD.lightened(0.10)
-		var e := UIStyle.CARD_EDGE if k != "hover" else UIStyle.GOLD
-		b.add_theme_stylebox_override(k, UIStyle.grad_box(c.lightened(0.04), c.darkened(0.07), 12, e, 1, 4))
-	b.add_theme_stylebox_override("disabled",
-		UIStyle.grad_box(UIStyle.BG_SOFT, UIStyle.BG_SOFT.darkened(0.06), 12, Color("b6ada0"), 1, 4))
+	Art.skin(b,Art.HONEY)
 	b.pressed.connect(func():
 		if Sfx.has_sound(&"ui"):
 			Sfx.play(&"ui", -12.0, 1.04)
@@ -389,9 +368,8 @@ func _build_action_pad() -> void:
 	action_pad.focus_mode = Control.FOCUS_NONE
 	action_pad.pivot_offset = Vector2(51, 51)
 	action_pad.tooltip_text = "和按 E 一样"
-	action_pad.add_theme_stylebox_override("normal", UIStyle.grad_box(UIStyle.CARD.lightened(0.04), UIStyle.CARD.darkened(0.07), 26, UIStyle.CARD_EDGE, 2, 0))
-	action_pad.add_theme_stylebox_override("hover", UIStyle.grad_box(UIStyle.CARD.lightened(0.10), UIStyle.CARD, 26, UIStyle.GOLD, 2, 0))
-	action_pad.add_theme_stylebox_override("pressed", UIStyle.grad_box(UIStyle.BG_SOFT.darkened(0.06), UIStyle.BG_SOFT.lightened(0.06), 26, UIStyle.GOLD, 2, 0))
+	Art.skin(action_pad,Art.RED)
+	action_pad.focus_mode = Control.FOCUS_NONE
 	action_pad.pressed.connect(_on_action_pad)
 	$Root.add_child(action_pad)
 
@@ -412,7 +390,9 @@ func _build_action_pad() -> void:
 	action_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	action_cap.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	action_cap.add_theme_font_size_override("font_size", 14)
-	action_cap.add_theme_color_override("font_color", UIStyle.INK)
+	action_cap.add_theme_color_override("font_color", Art.CREAM)
+	action_cap.add_theme_color_override("font_outline_color",Color("722207"))
+	action_cap.add_theme_constant_override("outline_size",2)
 	action_cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	action_pad.add_child(action_cap)
 
@@ -441,9 +421,8 @@ func _build_carry_btn() -> void:
 	carry_btn.offset_bottom = -32.0
 	carry_btn.focus_mode = Control.FOCUS_NONE
 	carry_btn.pivot_offset = Vector2(43, 43)
-	carry_btn.add_theme_stylebox_override("normal", UIStyle.grad_box(UIStyle.CARD.lightened(0.04), UIStyle.CARD.darkened(0.07), 22, UIStyle.CARD_EDGE, 2, 0))
-	carry_btn.add_theme_stylebox_override("hover", UIStyle.grad_box(UIStyle.CARD.lightened(0.10), UIStyle.CARD, 22, UIStyle.GOLD, 2, 0))
-	carry_btn.add_theme_stylebox_override("pressed", UIStyle.grad_box(UIStyle.BG_SOFT.darkened(0.06), UIStyle.BG_SOFT.lightened(0.06), 22, UIStyle.GOLD, 2, 0))
+	Art.skin(carry_btn,Art.JADE)
+	carry_btn.focus_mode = Control.FOCUS_NONE
 	carry_btn.pressed.connect(_on_carry_btn)
 	$Root.add_child(carry_btn)
 
@@ -464,7 +443,7 @@ func _build_carry_btn() -> void:
 	carry_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	carry_cap.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	carry_cap.add_theme_font_size_override("font_size", 13)
-	carry_cap.add_theme_color_override("font_color", UIStyle.INK)
+	carry_cap.add_theme_color_override("font_color",Art.CREAM)
 	carry_cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	carry_btn.add_child(carry_cap)
 
@@ -804,7 +783,7 @@ func _build_stick() -> void:
 	stick_knob.size = Vector2(72, 72)
 	stick_knob.position = c - stick_knob.size * 0.5
 	stick_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var knob_box := UIStyle.card(Color(1.0, 0.99, 0.96, 0.96), 36, UIStyle.CARD_EDGE, 2, 0)
+	var knob_box := UIStyle.card(Color("ffe6ad"), 36, Color("b47336"), 3, 0)
 	knob_box.shadow_color = Color(0.26, 0.16, 0.08, 0.26)
 	knob_box.shadow_size = 6
 	knob_box.shadow_offset = Vector2(0, 3)
@@ -1153,7 +1132,8 @@ func _refresh_stock() -> void:
 		b.text = "%s  %d / ¥%d" % [it.display_name, GameState.stock_of(it.id), price]
 		b.tooltip_text = "点一下进 %d 个%s（¥%d），卖不完留到明天" % [it.crate_size, it.display_name, price]
 		b.custom_minimum_size = Vector2(128, 42)
-		UIStyle.paint_button_row(b, 14, false)
+		Art.skin(b,Art.HONEY)
+		b.add_theme_font_size_override("font_size",14)
 		b.disabled = GameState.money < price
 		b.pressed.connect(_on_buy_stock.bind(it.id))
 		stock_row.add_child(b)
@@ -1269,6 +1249,22 @@ func _on_coin_fly(at: Vector2, amount: int) -> void:
 	coin.position = from - coin.size * 0.5
 	coin.z_index = 300
 	$Root.add_child(coin)
+	var skin := RunMode.album.equipped_chef()
+	if skin>0:
+		var glint := Color(RunMode.album.COLORS[skin])
+		for i in 6:
+			var spark := ColorRect.new()
+			spark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			spark.size = Vector2(6,6)
+			spark.rotation = PI/4
+			spark.position = from
+			spark.color = glint.lightened(0.3)
+			spark.z_index = 299
+			$Root.add_child(spark)
+			var trail := create_tween().set_parallel()
+			trail.tween_property(spark,"position",from+Vector2.from_angle(i*TAU/6)*39,0.38).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			trail.tween_property(spark,"modulate:a",0.0,0.36)
+			trail.chain().tween_callback(spark.queue_free)
 
 	var arc := 56.0 + clampf(from.distance_to(to) * 0.10, 0.0, 90.0)
 	var tw := create_tween()
@@ -1344,10 +1340,8 @@ func _build_coach() -> void:
 	coach.size = COACH_SIZE
 	coach.visible = false
 	coach.mouse_filter = Control.MOUSE_FILTER_STOP
-	var sb := UIStyle.card(Color(0.14, 0.11, 0.08, 0.94), 16, UIStyle.GOLD, 2, 18)
-	sb.shadow_color = UIStyle.SHADOW
-	sb.shadow_size = 18
-	sb.shadow_offset = Vector2(0, 6)
+	var sb := Art.tile(Art.JADE)
+	sb.set_content_margin_all(18)
 	coach.add_theme_stylebox_override("panel", sb)
 	root.add_child(coach)
 
@@ -1372,9 +1366,10 @@ func _build_coach() -> void:
 	_coach_ok = ok
 	ok.text = "知道了"
 	ok.position = Vector2(COACH_SIZE.x - 108, 12)
-	ok.size = Vector2(88, 32)
+	ok.size = Vector2(88, 44)
+	Art.skin(ok,Art.HONEY)
 	ok.focus_mode = Control.FOCUS_NONE
-	UIStyle.paint_button_ghost(ok, 13)
+	ok.add_theme_font_size_override("font_size",13)
 	ok.pressed.connect(_hide_coach)
 	coach.add_child(ok)
 

@@ -233,6 +233,12 @@ func _physics_process(delta: float) -> void:
 	# 否则整个人看起来就是被鼠标拖着走
 	var want := input * speed * mul
 	var k := ACCEL_LERP if want.length() > velocity.length() * 0.9 else BRAKE_LERP
+	if RunMode.challenge.trip>=0:
+		var trip = get_parent().get("voyage")
+		if trip:
+			var tile: String = trip.surface(global_position)
+			want += trip.push(tile)
+			if tile=="*": k *= 0.28
 	velocity = velocity.lerp(want, clampf(delta * k, 0.0, 1.0))
 	if velocity.length() < 2.0:
 		velocity = Vector2.ZERO

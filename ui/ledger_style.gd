@@ -1,116 +1,156 @@
 extends RefCounted
-## 主页与子页共用的木夹板。画面只提供材质，命中、文字与焦点仍由原控件负责。
-const ATLAS := preload("res://assets/textures/home_ledger.png")
+## 纸页、题签和分类共用旅途地图的材质。布局边距与绘制的木框独立。
+const Art := preload("res://ui/journey_style.gd")
+const FRAME := preload("res://assets/textures/journey_frame.svg")
 const MARKS := preload("res://assets/textures/ledger_marks.svg")
-const INK := Color("532915")
-const CREAM := Color("fff2d1")
-const DIM := Color("301807af")
-const BUTTONS := preload("res://assets/textures/ledger_buttons.svg")
-const HERO := Rect2(0, 0, 160, 64)
-const MAPLE := Rect2(0, 64, 160, 48)
-const SELECTED := Rect2(0, 112, 160, 48)
-const ICONS := [Rect2(834, 468, 269, 233), Rect2(1170, 469, 290, 237),
-	Rect2(823, 728, 272, 270), Rect2(1175, 728, 289, 250)]
+const INK := Art.INK
+const CREAM := Art.CREAM
+const DIM := Color("102c29bf")
+enum Kind { ACTION, DISH }
 
 
-static func board(panel: PanelContainer, pad: int, home := false) -> void:
-	# 纸页按安全区二次缩放，文字也按最终显示尺寸采样。
+static func sheet(pad: int) -> StyleBoxTexture:
+	var paper := StyleBoxTexture.new()
+	paper.texture = FRAME
+	paper.set_texture_margin_all(60)
+	paper.set_content_margin_all(pad)
+	paper.set_expand_margin_all(clampi(17-pad,0,6))
+	return paper
+
+
+static func board(panel: PanelContainer, pad: int, spacious := false) -> void:
 	panel.oversampling_with_scale = CanvasItem.OVERSAMPLING_WITH_SCALE_ENABLED
-	var inset := StyleBoxEmpty.new()
-	inset.set_content_margin_all(pad)
-	if home:
-		inset.content_margin_top = pad * 1.85
-		inset.content_margin_bottom = pad * 1.1
-	panel.add_theme_stylebox_override("panel", inset)
-	panel.set_meta("board_pad", pad)
-	if not panel.has_meta("ledger"):
-		panel.set_meta("ledger", home)
-		panel.draw.connect(_draw_board.bind(panel))
-	panel.queue_redraw()
+	var paper := sheet(pad)
+	if spacious:
+		paper.content_margin_top = pad * 1.85
+		paper.content_margin_bottom = pad * 1.1
+	panel.add_theme_stylebox_override("panel",paper)
 
 
-static func _draw_board(panel: PanelContainer) -> void:
-	# 顶边拆为五段，宽屏展开纸面时不拉长正中的黄铜夹。
-	var home: bool = panel.get_meta("ledger")
-	var pad := float(panel.get_meta("board_pad"))
-	var w := panel.size.x
-	var h := panel.size.y
-	var rim := clampf(pad * 0.91, 10, 31)
-	var top := pad * 1.82 if home else minf(pad + 6, 31)
-	var half := minf(w * 0.19, top * 1.06)
-	var sx := [29, 107, 279, 522, 690, 769]
-	var sy := [6, 142, 914, 1013]
-	var dx := [0.0, rim, w * 0.5 - half, w * 0.5 + half, w - rim, w]
-	var dy := [0.0 if home else -6.0, top - (0 if home else 6), h - rim, h]
-	for y in 3:
-		for x in 5:
-			var dest := Rect2(dx[x], dy[y], dx[x + 1] - dx[x], dy[y + 1] - dy[y])
-			var src := Rect2(sx[x], sy[y], sx[x + 1] - sx[x], sy[y + 1] - sy[y])
-			panel.draw_texture_rect_region(ATLAS, dest, src)
-
-
-static func _tile(region: Rect2, tint: Color) -> StyleBoxTexture:
-	var box := StyleBoxTexture.new()
-	box.texture = BUTTONS
-	box.region_rect = region
-	box.modulate_color = tint
-	# 九宫格切线要落在圆角之外，避免把两端的弧线拉进按钮中心。
-	box.set_texture_margin_all(21 if region == HERO else 12)
-	box.set_content_margin_all(6)
+static func row_card(selected: bool, pad: int) -> StyleBox:
+	if Settings.strong_contrast:
+		return UIStyle.card(Color("ffdfa0") if selected else Color("fff6de"),9,INK,2,pad)
+	var box := Art.tile(Art.PICKED if selected else Art.PAPER)
+	box.set_content_margin_all(pad)
 	return box
 
 
-static func row_card(selected: bool, pad: int) -> StyleBoxFlat:
-	var fill := Color("ffdfa8") if selected else Color("fff3d9")
-	var edge := Color("bd3b19") if selected else Color("dbab72")
-	return UIStyle.card(fill, 10, INK if Settings.strong_contrast else edge, 2 if selected else 1, pad)
+static func sidebar(box: BoxContainer, vertical: bool, width := 100) -> void:
+	box.vertical = vertical
+	box.custom_minimum_size.x = width if vertical else 0
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 7)
+	for b in box.get_children():
+		b.size_flags_horizontal = Control.SIZE_FILL if vertical else Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size.y = 46 if vertical else 44
 
 
-enum Kind { ACTION, OPEN_SHOP, DISH, FOOTER }
+# 只有整列热区都能放下时才把分类放到侧边。
+static func split(parent: Control, rail: BoxContainer, content: Control, width := 100) -> void:
+	var holder := BoxContainer.new()
+	holder.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	holder.add_theme_constant_override("separation", 9)
+	parent.add_child(holder)
+	holder.add_child(rail)
+	holder.add_child(content)
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	holder.resized.connect(func():
+		var side := holder.size.x >= 525 and holder.size.y >= rail.get_child_count()*53-7
+		holder.vertical = not side
+		sidebar(rail,side,width))
 
 
 static func button(b: Button, accent := false, kind := Kind.ACTION) -> void:
-	var red := accent and kind != Kind.DISH
-	var color := CREAM if red else INK
-	for key in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
-		b.add_theme_color_override(key, color)
-	b.add_theme_color_override("font_disabled_color", Color("70523c"))
-	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled"]:
-		var shade := Color.WHITE
-		if state == "hover":
-			shade = Color(1.08, 1.045, 1.02)
-		elif state == "pressed" or state == "hover_pressed":
-			shade = Color("eccda7")
-		elif state == "disabled":
-			shade = Color("e5d6c0")
-		var style: StyleBox
-		if kind == Kind.DISH:
-			var card := row_card(accent, 6)
-			card.bg_color *= shade
-			style = card
-		elif kind == Kind.FOOTER and state == "normal":
-			style = StyleBoxEmpty.new()
-		else:
-			var region := HERO if kind == Kind.OPEN_SHOP else SELECTED
-			style = _tile(region if red and state != "disabled" else MAPLE, shade)
-		b.add_theme_stylebox_override(state, style)
-	var radius := 22 if kind == Kind.OPEN_SHOP else 12
-	var focus := UIStyle.card(Color.TRANSPARENT, radius, Color("873813"), 2, 0)
-	focus.set_expand_margin_all(2)
-	b.add_theme_stylebox_override("focus", focus)
-	b.add_theme_constant_override("outline_size", 1 if red else 0)
-	b.add_theme_color_override("font_outline_color", Color("7e240d"))
-	b.focus_mode = Control.FOCUS_ALL
+	if kind==Kind.DISH:
+		Art.skin(b,Art.PICKED if accent else Art.PAPER)
+	else:
+		Art.skin(b,Art.RED if accent else Art.HONEY)
 
 
-static func icon(b: Button, index: int) -> void:
-	var picture := AtlasTexture.new()
-	picture.atlas = ATLAS
-	picture.region = ICONS[index]
-	picture.filter_clip = true
-	b.icon = picture
-	b.expand_icon = true
-	b.add_theme_constant_override("h_separation", 6)
+# 让整张卡接收触摸，价格、名称和提示分别排版，避免大字号挤掉最后一行。
+static func catalog_item(title: String, hint: String, price: String, image: Texture2D) -> Button:
+	var item := Button.new()
+	item.accessibility_name = title + " " + hint + " " + price
+	item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var art := TextureRect.new()
+	art.texture = image
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	item.add_child(art)
+	for pair in [[title,INK],[hint,INK if Settings.strong_contrast else Color("845132")],[price,Color("a22e13")]]:
+		var label := Label.new()
+		label.text = pair[0]
+		label.add_theme_color_override("font_color",pair[1])
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		label.clip_text = true
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		item.add_child(label)
+	item.resized.connect(_arrange_item.bind(item))
+	return item
+
+
+static func _arrange_item(item: Button) -> void:
+	var area := item.size
+	var icon: TextureRect = item.get_child(0)
+	var side := floorf(minf(area.y-10,area.x*0.33))
+	icon.size = Vector2.ONE * maxf(0,side)
+	icon.position = Vector2(6,(area.y-side)/2)
+	var width := maxf(1, area.x-side-19)
+	var line := floorf((area.y-6)/3)
+	var base := clampi(int(width/7),13,16)
+	for i in 3:
+		var text: Label = item.get_child(i+1)
+		var fs := mini(ScreenFit.font(base if i==0 else (12 if i==1 else 14)),floori(line/1.45))
+		text.add_theme_font_size_override("font_size",maxi(11,fs))
+		text.position = Vector2(side+11,(area.y-line*3)/2+i*line)
+		text.size = Vector2(width,line)
+
+
+static func tab(b: Button, picked: bool) -> void:
+	Art.skin(b,Art.JADE if picked else Art.HONEY)
+	b.accessibility_description = "已选中" if picked else ""
+
+
+static func heading(label: Label, symbol := Art.COMPASS) -> void:
+	var ribbon := Art.tile(Art.JADE)
+	ribbon.content_margin_left = 47
+	ribbon.content_margin_right = 14
+	ribbon.content_margin_top = 4
+	ribbon.content_margin_bottom = 8
+	label.add_theme_color_override("font_color", CREAM)
+	label.add_theme_stylebox_override("normal",ribbon)
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.custom_minimum_size.y = 43
+	var icon := TextureRect.new()
+	icon.texture = Art.mark(symbol)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_child(icon)
+	icon.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+	icon.position = Vector2(9,(label.size.y-35)/2-2)
+	icon.size = Vector2(35,35)
+
+
+static func input_field(field: LineEdit) -> void:
+	field.add_theme_color_override("font_color",INK)
+	field.add_theme_color_override("font_placeholder_color",Color("82593b"))
+	field.add_theme_color_override("caret_color",Art.TEAL)
+	field.add_theme_color_override("selection_color",Color("1d756b55"))
+	field.add_theme_stylebox_override("normal",UIStyle.card(Color("fff9e7"),12,Color("ac6a39"),1,9))
+	field.add_theme_stylebox_override("focus",UIStyle.card(Color.TRANSPARENT,12,Art.TEAL,2,9))
+
+
+static func status(label: Label) -> void:
+	var band := UIStyle.card(Color("fae3b7"),9,Color("c8944e"),1,0)
+	band.content_margin_left = 9
+	band.content_margin_right = 9
+	label.add_theme_stylebox_override("normal",band)
+	label.add_theme_color_override("font_color",Art.TEAL)
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.custom_minimum_size.y = 29
 
 
 static func mark(index: int) -> AtlasTexture:
@@ -119,20 +159,6 @@ static func mark(index: int) -> AtlasTexture:
 	picture.region = Rect2(index * 32, 0, 32, 32)
 	picture.filter_clip = true
 	return picture
-
-
-static func heading(label: Label) -> void:
-	label.add_theme_color_override("font_color", INK)
-	label.add_theme_stylebox_override("normal", heading_rule())
-
-
-static func heading_rule() -> StyleBoxFlat:
-	var rule := StyleBoxFlat.new()
-	rule.bg_color = Color.TRANSPARENT
-	rule.border_color = Color("b75c2b")
-	rule.border_width_left = 4
-	rule.content_margin_left = 10
-	return rule
 
 
 static func enter(node: Control, turn := true) -> void:

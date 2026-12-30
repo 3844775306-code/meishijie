@@ -105,6 +105,9 @@ func _process(delta: float) -> void:
 	if entered and (GameState.stage == &"result" or GameState.failed):
 		_finish_day()
 		return
+	if m.shift_failed:
+		_fail("营业未过关 %s · 已送 %d 单"%[m.first_missed,GameState.orders_done])
+		return
 	stalled += 1
 	if stalled > 350:
 		_fail("流程停住 " + String(GameState.stage))

@@ -157,8 +157,8 @@ func set_ticket(data: Dictionary, new_guest := false) -> void:
 		label = ""
 	if ticket.has("meal"):
 		label = String(ticket.meal)
-	if Net.is_online() and multiplayer.multiplayer_peer and int(ticket.get("claim", 0)) > 0:
-		label = ("我接" if int(ticket.claim) == multiplayer.get_unique_id() else "队友接") + " " + label
+	if Net.is_online() and int(ticket.get("claim", 0)) > 0:
+		label = ("我接" if int(ticket.claim) == Net.local_id() else "队友接") + " " + label
 	tag_line.text = "宴 · " + String(GameState.journey.DINNER[int(ticket.course)]) if ticket.has("course") else label
 	tag_line.visible = ticket.has("course")
 	_refresh_price()
@@ -342,8 +342,8 @@ func _refresh_icons() -> void:
 		var tick := cell.get_node("Tick") as Label
 		tr.texture = orders[i].icon
 		tr.modulate = Color(0.55, 0.52, 0.5, 0.9) if done[i] else Color(1, 1, 1, 1)
-		var owner_id := TicketView.owner_for(self, i) if Net.is_online() and multiplayer.multiplayer_peer else 0
-		var mine := owner_id > 0 and owner_id == multiplayer.get_unique_id()
+		var owner_id := TicketView.owner_for(self, i) if Net.is_online() else 0
+		var mine := owner_id > 0 and owner_id == Net.local_id()
 		tick.text = "✓" if done[i] else ("我" if mine else "友")
 		tick.visible = done[i] or owner_id > 0
 		if tick.visible:
@@ -536,15 +536,13 @@ func setup(src: Variant, slot_pos: Vector2, base_patience := 20.0, instant := fa
 	bar.value = patience_max
 	bar.modulate = Color(1, 1, 1, 1)
 
-	global_position = Vector2(1360, slot_pos.y)
-	_prev_x = global_position.x
+	global_position = slot_pos
+	_prev_x = slot_pos.x
 	if instant:
-		# 读档恢复：直接站到该站的位置，别放"从右边走进来"的入场动画
-		global_position = slot_pos
-		_prev_x = slot_pos.x
 		return
-	var tw := create_tween()
-	tw.tween_property(self, "global_position", slot_pos, 1.1).set_trans(Tween.TRANS_SINE)
+	if not Settings.low_motion:
+		modulate.a = 0.35
+		create_tween().tween_property(self, "modulate:a", 1.0, 0.18)
 	Sfx.play(&"arrive", -13.0, randf_range(0.94, 1.06))
 
 
@@ -603,7 +601,8 @@ func _process(delta: float) -> void:
 			if warmer.keeps_warm(self):
 				factor = 0.75
 				break
-	patience -= delta * factor
+	if not RunMode.arena.frozen():
+		patience -= delta * factor
 	sync_patience_bar()
 	if is_urgent() and patience > 0:
 		if not GameState.tips_seen.has("haggle") and not Net.is_client():
@@ -777,8 +776,8 @@ func _leave(_ok: bool) -> void:
 
 func _finish() -> void:
 	# 成交那一刻记账，离场动画不再占用队列或导致最后一秒漏单。
+	bubble.hide()
 	finished.emit(self, served, waited)
 	var tw := create_tween()
-	tw.tween_property(self, "global_position", Vector2(1380, global_position.y), 0.9) \
-		.set_trans(Tween.TRANS_SINE)
+	tw.tween_property(self, "modulate:a", 0.0, 0.22)
 	tw.tween_callback(queue_free)

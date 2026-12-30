@@ -227,7 +227,7 @@ func _serve() -> bool:
 		return false
 	var zone: int = _main._zone_of_station(_target)
 	for guest in _main.orders.customers:
-		if guest.zone == zone and guest.wants(dish):
+		if guest.zone == zone and guest.wants(dish) and not guest.ticket.get("manual",false):
 			if _carry.needs_plate:
 				GameState.take_plate()
 			var actor: int = _main.coop.actor

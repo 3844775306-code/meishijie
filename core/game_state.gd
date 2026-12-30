@@ -517,8 +517,8 @@ func rating_on_misroute() -> float:
 	return add_rating(-RATING_MISROUTE)
 
 
-## 收摊评分：未交与婉拒已计入 lost。高完成率仍需兼顾速度、送错、浪费与门外等待。
-func service_score(done: int, lost: int, avg_wait: float, passed: int) -> int:
+## 收摊评分：未交与婉拒已计入 lost。高完成率仍需兼顾速度、送错和浪费。
+func service_score(done: int, lost: int, avg_wait: float) -> int:
 	var total := done + lost
 	if total == 0:
 		return 0
@@ -529,7 +529,6 @@ func service_score(done: int, lost: int, avg_wait: float, passed: int) -> int:
 	for amount in ledger.today.get("discarded", {}).values():
 		waste += int(amount)
 	score -= mini(12, waste * 2)
-	score -= mini(5, passed)
 	return clampi(roundi(score), 0, 100)
 
 

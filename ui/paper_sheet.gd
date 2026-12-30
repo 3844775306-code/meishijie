@@ -15,7 +15,7 @@ func mount(parent: Control, limit: Vector2, with_ledger := false) -> void:
 	parent.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	parent.mouse_filter = Control.MOUSE_FILTER_STOP
 	var dim := ColorRect.new()
-	dim.color = Ledger.DIM if ledger else Color("2b190fb0")
+	dim.color = Ledger.DIM
 	parent.add_child(dim)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	name = "Sheet"
@@ -32,15 +32,7 @@ func layout() -> void:
 	extent = (ScreenFit.safe.size / ScreenFit.unit - Vector2(16, 16)).min(cap).max(Vector2(286, 244))
 	var small := extent.x < 615 or extent.y < 498
 	var pad := 10 if small else 20
-	if ledger:
-		Ledger.board(self, pad)
-	else:
-		var edge := UIStyle.INK if Settings.strong_contrast else UIStyle.CARD_EDGE
-		var sb := UIStyle.card(UIStyle.CARD, 14 if small else 22, edge, 2, pad)
-		sb.shadow_color = UIStyle.SHADOW
-		sb.shadow_size = 12
-		sb.shadow_offset = Vector2(0, 6)
-		add_theme_stylebox_override("panel", sb)
+	Ledger.board(self,pad)
 	body.add_theme_constant_override("separation", 7 if small else 11)
 	room = extent - Vector2.ONE * pad * 2
 	ScreenFit.center(self, extent, ScreenFit.unit)
@@ -67,7 +59,7 @@ func col(parent: Control, gap := 5) -> VBoxContainer:
 
 
 func scroll(parent: Control) -> ScrollContainer:
-	var s := ScrollContainer.new()
+	var s := preload("res://ui/paged_scroll.gd").new()
 	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	s.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	s.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -95,12 +87,7 @@ func action(parent: Control, caption: String, handler: Callable, accent := false
 	var b := Button.new()
 	b.text = caption
 	b.custom_minimum_size.x = 44
-	if ledger:
-		Ledger.button(b, accent)
-	elif accent:
-		UIStyle.paint_button(b, UIStyle.GOLD, UIStyle.ON_GOLD)
-	else:
-		UIStyle.paint_button_ghost(b)
+	Ledger.button(b,accent)
 	UIStyle.fit_button(b, fs)
 	b.pressed.connect(handler)
 	parent.add_child(b)

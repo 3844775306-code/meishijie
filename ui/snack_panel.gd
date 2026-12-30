@@ -20,7 +20,8 @@ var filter := 0
 var _list: Array[String] = []
 var _filters: Array[Button] = []
 var _preview
-var _strip: ScrollContainer
+const SnackPages := preload("res://ui/paged_scroll.gd")
+var _strip: SnackPages
 var _scroll := 0
 var _urgent := ""
 var _close: Button
@@ -39,7 +40,7 @@ func setup(owner_main) -> void:
 	line = main.snacks
 	name = "SnackPanel"
 	mouse_filter = MOUSE_FILTER_STOP
-	UIStyle.paint(self, UIStyle.BG, UIStyle.CARD_EDGE, 19, 2)
+	add_theme_stylebox_override("panel",preload("res://ui/ledger_style.gd").sheet(12))
 	launcher = main.hud._top_button("SnackButton", "小吃 K", Vector2(196, 66), Vector2(160, 44), toggle)
 	launcher.hide()
 	hide()
@@ -176,10 +177,8 @@ func _button(label: String, x: float, y: float, w: float, h: float, action: Call
 	b.disabled = disabled
 	b.clip_text = true
 	b.add_theme_stylebox_override("focus", UIStyle.focus_ring())
-	if on:
-		UIStyle.paint_button(b, UIStyle.GOLD, UIStyle.ON_GOLD, ScreenFit.font(15), 10)
-	else:
-		UIStyle.paint_button_row(b, ScreenFit.font(15), false)
+	preload("res://ui/ledger_style.gd").button(b,on)
+	b.add_theme_font_size_override("font_size", ScreenFit.font(15))
 	for state in ["normal", "pressed", "hover", "disabled"]:
 		b.get_theme_stylebox(state).set_content_margin_all(2)
 	b.position = Vector2(x, y)
@@ -263,15 +262,32 @@ func _build(reveal := false) -> void:
 		var tag: String = ["全部", "在做%d" % active.size(), "待取%d" % done.size()][i]
 		_filters.append(_button(tag, first_x + (button_w + 5) * i, 6, button_w, 44, _filter.bind(i), i == filter, i == 1 and active.is_empty() or i == 2 and done.is_empty()))
 	_close = _button("收起" if ScreenFit.touch or _narrow else "收起 K", first_x + (button_w + 5) * 3, 6, button_w, 44, _dismiss)
-	var strip_h := 54.0 if _short else (150.0 if _narrow else 108.0)
-	_strip = ScrollContainer.new()
+	var strip_h := 54.0 if _short else (156.0 if _narrow else 108.0)
+	_strip = SnackPages.new()
 	_strip.position = Vector2(10, 56)
 	_strip.size = Vector2(size.x - 20, strip_h)
 	_strip.follow_focus = true
 	_strip.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(_strip)
 	var grid := GridContainer.new()
-	grid.columns = clampi(floori((size.x - 30) / 124), 2, 5)
+	var rows := 1 if _short else (2 if not _narrow else 3)
+	var cols := clampi(floori((size.x - 30) / 124), 2, 5)
+	if _list.size() > rows * cols:
+		_strip.side_arrows = true
+		_strip.position.x += 48
+		_strip.size.x -= 96
+		cols = clampi(floori((_strip.size.x - 4) / 114), 1, 5)
+		var y := _strip.position.y + (strip_h - 46) / 2
+		var left := _button("‹", 10, y, 44, 46, _strip.turn.bind(-1))
+		var right := _button("›", size.x - 54, y, 44, 46, _strip.turn.bind(1))
+		var bar := _strip.get_v_scroll_bar()
+		var sync := func(_v := 0.0):
+			left.disabled = bar.value <= 0
+			right.disabled = bar.value >= bar.max_value - bar.page
+		bar.changed.connect(sync)
+		bar.value_changed.connect(sync)
+		sync.call()
+	grid.columns = cols
 	grid.size_flags_horizontal = SIZE_EXPAND_FILL
 	grid.add_theme_constant_override("h_separation", 5)
 	grid.add_theme_constant_override("v_separation", 5)

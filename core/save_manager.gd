@@ -17,7 +17,7 @@ extends Node
 var data_root := "user://"
 var saves_dir := "user://saves"
 ## 老版本的单一存档：第一次跑新版时把它搬进 saves/ 当一个普通档
-const LEGACY := "user://save.json"
+var legacy_path := "user://save.json"
 
 ## 现在正在玩的那个档（空 = 还没选档）
 var current_id := ""
@@ -34,8 +34,15 @@ func _ready() -> void:
 		# 导出包的无头启动只验收菜单和资源，不改玩家存档，也不向只读包写数据。
 		if not OS.has_feature("editor"):
 			return
+	elif OS.get_name() in ["Windows","Linux","macOS","FreeBSD"] and not OS.has_feature("web"):
+		# 桌面平台的 user:// 跟随应用名改变。旧安装继续共用原存档、设置和会话。
+		var previous := OS.get_user_data_dir().get_base_dir().path_join("美食街") + "/"
+		if DirAccess.dir_exists_absolute(previous+"saves") or FileAccess.file_exists(previous+"street.cfg") or FileAccess.file_exists(previous+"save.json"):
+			data_root = previous
+			saves_dir = previous+"saves"
+			legacy_path = previous+"save.json"
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(saves_dir))
-	if data_root == "user://":
+	if DisplayServer.get_name() != "headless":
 		_import_legacy()
 
 
@@ -43,11 +50,11 @@ func _ready() -> void:
 func _import_legacy() -> void:
 	if path != "":
 		return
-	if not FileAccess.file_exists(LEGACY):
+	if not FileAccess.file_exists(legacy_path):
 		return
 	if not list_saves().is_empty():
 		return
-	var raw := FileAccess.get_file_as_string(LEGACY)
+	var raw := FileAccess.get_file_as_string(legacy_path)
 	var data = JSON.parse_string(raw)
 	if typeof(data) != TYPE_DICTIONARY:
 		return
@@ -58,7 +65,7 @@ func _import_legacy() -> void:
 		"legacy": true,
 	}
 	_write("run_legacy", data)
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(LEGACY))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(legacy_path))
 
 
 # ---------------------------------------------------------------- 路径
@@ -101,7 +108,7 @@ func new_run(mode := "solo") -> String:
 
 
 func save_game() -> bool:
-	if Net.is_client():
+	if not RunMode.is_career() or Net.is_client():
 		return false
 	# 先把现场拿下来（没有场景在跑时 provider 是空的，比如回归测试里）
 	if snapshot_provider.is_valid():

@@ -566,16 +566,20 @@ func _ready() -> void:
 	var rects: Array[Rect2] = []
 	for c in orders.customers:
 		var b: Control = c.get_node("Bubble")
-		rects.append(Rect2(b.global_position, b.size))
+		rects.append(b.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, b.size))
 	var overlaps := 0
 	for i in rects.size():
 		for j in range(i + 1, rects.size()):
 			if rects[i].intersects(rects[j]):
 				overlaps += 1
 	_check("四个需求气泡互不重叠（重叠 %d 对）" % overlaps, overlaps == 0)
-	_check("气泡全在 HUD 任务卡右边（任务卡已挪到左上那一列）", rects[0].position.x > 400.0)
-	# 任务卡从右上搬到左上（第 50 轮）：右边这半屏从此只归顾客气泡
+	# 窗口现在按人数扩展到街道两侧。比较同一画布上的实际矩形，避免随机选窗影响断言。
 	var qcard: Control = (main.get_node("HUD/Root/Quests") as Node).get("_card")
+	var card_box := qcard.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, qcard.size)
+	var clear := true
+	for panel in rects:
+		clear = clear and ScreenFit.safe.grow(1).encloses(panel) and (not qcard.is_visible_in_tree() or not panel.intersects(card_box))
+	_check("各个需求面板留在屏幕内并避开显示中的任务卡", clear)
 	_check("任务卡挂在左上那一列（x < 60）", qcard != null and qcard.position.x < 60.0)
 	_check("任务卡避开资产栏", qcard != null and qcard.get_global_rect().position.y >= main.hud.desk._assets.get_global_rect().end.y)
 	for c in orders.customers.duplicate():
@@ -1045,7 +1049,7 @@ func _ready() -> void:
 	_check("能搬回原来的格子", chicken_box.global_position.distance_to(Vector2(416, 928)) < 1.0)
 
 	# 取餐口搬不动
-	player.global_position = Vector2(864, 468)
+	player.global_position = counter.global_position + Vector2(0, 52)
 	actions.toggle_carry()
 	_check("取餐口是钉死的", actions.carried == null and not actions.is_movable(counter))
 
@@ -1396,9 +1400,9 @@ func _ready() -> void:
 	get_tree().root.add_child(menu)
 	await get_tree().process_frame
 	var menu_text := _all_text(menu)
-	_check("主菜单无存档时显示开张营业、经营记录、设置和双人联机",
-		menu._primary.text == "开张营业" and menu_text.contains("经营记录")
-		and menu_text.contains("设置") and menu_text.contains("联机"))
+	_check("主菜单提供闯关、经营、设置和双人联机",
+		menu._primary.text == "开始闯关" and menu._career.text == "开张营业" and menu_text.contains("经营记录")
+		and menu._preferences.accessibility_name=="设置" and menu_text.contains("联机"))
 	_check("主菜单点「操作说明」会弹层", _press_text(menu, "操作说明"))
 	await get_tree().process_frame
 	var intro := _all_text(menu._overlay)
@@ -1574,7 +1578,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	var mt := _all_text(menu2)
 	_check("主菜单有「菜谱」入口", mt.contains("菜谱"))
-	_check("主菜单只有单机 / 联机两路", menu2._primary.text in ["继续营业", "开张营业"] and mt.contains("联机")
+	_check("主菜单闯关独立于经营和联机", menu2._primary.text == "开始闯关" and menu2._career.text in ["继续营业", "开张营业"] and mt.contains("联机")
 		and not mt.contains("冲刺挑战") and not mt.contains("沙盒练习"))
 	menu2._open_saves("play")
 	await get_tree().process_frame
@@ -1765,10 +1769,20 @@ func _ready() -> void:
 	main.orders.spawn()                    # 打烊前台上得有人，才验得出"顾客也停住"
 	await get_tree().process_frame
 	var cust_before: int = main.orders.customers.size()
+	# 用已拿到餐、还没离场的顾客验证冻结。未交的票会按营业规则触发重试。
+	for closing_guest in main.orders.customers.duplicate():
+		if is_instance_valid(closing_guest) and closing_guest.active and not closing_guest.served:
+			closing_guest.serve()
+	GameState.orders_done = main.service_count
+	GameState.orders_lost = 0
 	main._end_day()
 	await get_tree().process_frame
 	var result_ui: Control = main._day_result
 	_check("打烊先弹结算面板", result_ui != null and result_ui.is_inside_tree())
+	if result_ui == null:
+		printerr("FLOW FAIL 未能进入打烊账单")
+		get_tree().quit(1)
+		return
 	_check("打烊后整棵树停住（顾客 / 锅 / 玩家都不再跑）", get_tree().paused)
 	_check("结算面板自己能动（暂停中照样点得动）",
 		result_ui.get_parent() is CanvasLayer
@@ -1782,8 +1796,9 @@ func _ready() -> void:
 	_check("这时商店还没开", main._shop == null or not is_instance_valid(main._shop))
 	_check("面板上是今天的账", _all_text(result_ui).contains("打烊了")
 		and _all_text(result_ui).contains("今天的账"))
-	_check("面板上写着手上的钱和跑单", _all_text(result_ui).contains("手上现金")
-		and _all_text(result_ui).contains("跑单"))
+	var totals := _all_text(result_ui.get("_summary"))
+	_check("面板上写着手上的钱和跑单", totals.contains("当前现金\n¥%d\n" % GameState.money)
+		and totals.contains("跑单\n%d 单\n" % GameState.day_stats.lost))
 	_check("天数已经翻到新的一天", GameState.day_index == day_before + 1)
 	_check("面板上给出「进商店」", _all_text(result_ui).contains("进商店"))
 	# 后面的用例还要接着跑：正常流程是点「开下一天」重载场景时放开，这里手动放开

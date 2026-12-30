@@ -8,15 +8,14 @@ signal shop_tab_pressed(tab: int)
 signal menu_pressed
 
 
-# 打烊结算和全站用同一套奶油底：以前这里是深可可色，一屏一个世界，
-# 切进来像换了个游戏。深底只留给暂停 / 设置这种压在游戏上的遮罩。
-const D_BG := Color("fffaf1")
+const Ledger := preload("res://ui/ledger_style.gd")
+const Art := preload("res://ui/journey_style.gd")
 const D_BAR := Color("f6e9d7")
 const D_SOFT := Color("fdf5e8")
 const D_EDGE := Color("e3cfb2")
-const D_INK := Color("4b3524")
+const D_INK := Art.INK
 const D_DIM := Color("74614f")
-const D_GOLD := Color("c26a12")
+const D_GOLD := Color("934512")
 const D_RED := Color("a83b32")
 const D_GREEN := Color("276242")
 
@@ -30,17 +29,21 @@ var _next: Button = null
 
 
 var _sheet := PanelContainer.new()
-var _scroll := ScrollContainer.new()
+var _scroll := preload("res://ui/paged_scroll.gd").new()
 var _stamp := Label.new()
 var _title := Label.new()
 var _day_line := Label.new()
 var _profit := Label.new()
 var _cash := Label.new()
 var _why := Label.new()
-var _columns := HBoxContainer.new()
+var _columns := BoxContainer.new()
+var _content := BoxContainer.new()
+var _totals := VBoxContainer.new()
+var _summary := GridContainer.new()
 var _menu := Button.new()
 var _buy := Button.new()
 var _actions := HBoxContainer.new()
+var _nav := Control.new()
 var _details := VBoxContainer.new()
 var _branches: VBoxContainer
 
@@ -107,41 +110,47 @@ func _heading(parent: Container, l: Label, text: String, tone: Color, fs: int) -
 
 func _build() -> void:
 	var dim := ColorRect.new()
-	dim.color = Color(0.08, 0.045, 0.035, 0.74)
+	dim.color = Ledger.DIM
 	dim.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	add_child(dim)
 	_sheet.name = "Sheet"
-	_sheet.add_theme_stylebox_override("panel", UIStyle.card(D_BG, 20, D_EDGE, 2, 14))
+	Ledger.board(_sheet,16)
 	add_child(_sheet)
 	var layout := VBoxContainer.new()
 	layout.add_theme_constant_override("separation", 6)
 	_sheet.add_child(layout)
 	var head := HBoxContainer.new()
 	layout.add_child(head)
-	UIStyle.add_seal(head, 26)
 	_heading(head, _title, "街坊宴 · 老字号纪念" if _stats.has("feast") else "今天的账", D_INK, 23)
+	Ledger.heading(_title,Art.BOOK)
 	_heading(head, _day_line, "", D_DIM, 15)
 	_day_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_day_line.clip_text = true
 	_heading(head, _stamp, "已结", Color("9d342f"), 16)
-	_stamp.add_theme_stylebox_override("normal", UIStyle.card(Color("f9e7dc"), 4, Color("d98b76"), 2, 4))
+	_stamp.add_theme_stylebox_override("normal",Art.tile(Art.RED))
+	_stamp.add_theme_color_override("font_color",Art.CREAM)
 	_stamp.size_flags_horizontal = SIZE_SHRINK_END
 	_stamp.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_stamp.custom_minimum_size.x = 52
 	_columns.add_theme_constant_override("separation", 8)
-	layout.add_child(_columns)
+	_content.size_flags_vertical = SIZE_EXPAND_FILL
+	_content.add_theme_constant_override("separation", 9)
+	layout.add_child(_content)
+	_content.add_child(_totals)
+	_totals.add_child(_columns)
 	var net := int(_stats.get("net", int(_stats.get("revenue", 0)) - int(_stats.get("rent", 0)) - int(_stats.get("tax", 0))))
 	var book: Dictionary = _stats.get("accounts", {})
 	var cash := int(book.get("cash", 0))
 	_metric(_profit, "经营利润", net, true)
 	_metric(_cash, "钱包变化", cash, book.has("cash"))
-	_heading(layout, _why, explain(net, book), D_INK, ScreenFit.font(15))
+	_heading(_totals, _why, explain(net, book), D_INK, ScreenFit.font(15))
 	_why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_scroll.name = "Scroll"
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.size_flags_vertical = SIZE_EXPAND_FILL
 	_scroll.follow_focus = true
-	layout.add_child(_scroll)
+	_scroll.size_flags_horizontal = SIZE_EXPAND_FILL
+	_content.add_child(_scroll)
 	_body = VBoxContainer.new()
 	_body.add_theme_constant_override("separation", 6)
 	_body.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -154,11 +163,9 @@ func _build() -> void:
 	for b in [_menu, _buy, _next]:
 		b.custom_minimum_size.y = 46
 		b.size_flags_horizontal = SIZE_EXPAND_FILL
-		b.add_theme_stylebox_override("focus", UIStyle.focus_ring())
-		if b == _next:
-			UIStyle.paint_button(b, UIStyle.GOLD, UIStyle.ON_GOLD, 17)
-		else:
-			UIStyle.paint_button_row(b, 16, false)
+		Ledger.button(b,b==_next)
+		b.add_theme_font_size_override("font_size",17 if b==_next else 16)
+		if b==_next: _actions.add_child(_nav)
 		_actions.add_child(b)
 	_menu.text = "主菜单"
 	_menu.pressed.connect(func(): menu_pressed.emit())
@@ -170,13 +177,18 @@ func _build() -> void:
 func _metric(amount: Label, caption: String, value: int, known: bool) -> void:
 	var paper := PanelContainer.new()
 	paper.size_flags_horizontal = SIZE_EXPAND_FILL
-	paper.add_theme_stylebox_override("panel", UIStyle.card(D_SOFT, 12, D_EDGE, 1, 6))
+	var tile := Art.tile(Art.JADE if amount==_profit else Art.PAPER)
+	tile.set_content_margin_all(7)
+	paper.add_theme_stylebox_override("panel",tile)
 	_columns.add_child(paper)
-	var col := VBoxContainer.new()
+	var col := BoxContainer.new()
+	col.vertical = true
 	col.add_theme_constant_override("separation", 0)
 	paper.add_child(col)
-	_heading(col, Label.new(), caption, D_DIM, ScreenFit.font(15))
+	_heading(col, Label.new(), caption, Art.CREAM if amount==_profit else D_DIM, ScreenFit.font(15))
 	_heading(col, amount, "%s¥%d" % ["−" if value < 0 else ("+" if value > 0 else ""), absi(value)] if known else "—", D_RED if value < 0 else D_GOLD, 24)
+	if amount==_profit:
+		amount.add_theme_color_override("font_color",Color("ffb6a3") if value<0 else Art.GOLD)
 
 
 ## 利润看当天耗料与工时，现金看实际进货、投资与发薪。只解释与差额同向的最大项。
@@ -208,13 +220,33 @@ func _layout() -> void:
 	var extent := (ScreenFit.safe.size / ScreenFit.unit - Vector2.ONE * 16).min(Vector2(865, 815)).max(Vector2(298, 290))
 	var short := extent.y < 485
 	var narrow := extent.x < 495
+	var side := extent.x >= 624 and extent.y >= 330
+	_content.vertical = not side
+	_totals.custom_minimum_size.x = (195 + 19 * Settings.text_step) if side else 0
+	var note_host := _body if side and (extent.y < 360 or Settings.text_step > 0) else _totals
+	if _why.get_parent() != note_host:
+		_why.reparent(note_host,false)
+		if note_host==_body:
+			_body.move_child(_why,1)
+	_columns.vertical = side
+	_summary.columns = 2 if extent.x >= 554 else 1
+	for b in [_menu,_buy,_next]:
+		b.add_theme_font_size_override("font_size", 14 if short else 16)
 	_title.add_theme_font_size_override("font_size", 16 if narrow else (20 if short else 24))
 	_day_line.text = "第%d天 · 打烊了" % _day if narrow else "第 %d 天 · 打烊了    %s" % [_day, _rating_line()]
 	_day_line.add_theme_font_size_override("font_size", 14 if narrow else 16)
 	_next.text = "进商店" if ScreenFit.touch or narrow else "进商店   R"
+	var nav_w := minf(298.0,extent.x-344.0)
+	_nav.visible = nav_w>=178
+	_nav.custom_minimum_size = Vector2(maxf(0,nav_w),48)
+	_scroll.dock_at(_nav,Rect2(0,0,nav_w,48) if _nav.visible else Rect2())
 	for l in [_profit, _cash]:
+		var horizontal := not side and short and extent.x>=560
+		l.get_parent().vertical = not horizontal
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if horizontal else HORIZONTAL_ALIGNMENT_CENTER
+		l.get_parent().get_child(0).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if horizontal else HORIZONTAL_ALIGNMENT_CENTER
 		l.add_theme_font_size_override("font_size", ScreenFit.font(19 if narrow or short else 28))
-	_why.add_theme_font_size_override("font_size", ScreenFit.font(14 if short else 15))
+	_why.add_theme_font_size_override("font_size", ScreenFit.font(13 if short else 15))
 	ScreenFit.center(_sheet, extent, ScreenFit.unit)
 
 
@@ -223,14 +255,32 @@ func _fold(caption: String, content: VBoxContainer) -> void:
 	b.text = caption + "   ＋"
 	b.custom_minimum_size.y = 44
 	b.add_theme_stylebox_override("focus", UIStyle.focus_ring())
-	UIStyle.paint_button_row(b, ScreenFit.font(16))
+	Ledger.button(b)
+	b.add_theme_font_size_override("font_size",ScreenFit.font(16))
 	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_body.add_child(b)
 	_body.add_child(content)
 	content.hide()
 	b.pressed.connect(func():
 		content.visible = not content.visible
-		b.text = caption + ("   －" if content.visible else "   ＋"))
+		Ledger.tab(b,content.visible)
+		b.text = caption + ("   －" if content.visible else "   ＋")
+		await get_tree().process_frame
+		if b.is_inside_tree():
+			_scroll.scroll_vertical = roundi(b.position.y))
+
+
+func _entry(caption: String, value: String) -> void:
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = SIZE_EXPAND_FILL
+	panel.add_theme_stylebox_override("panel",Ledger.row_card(false,7))
+	_summary.add_child(panel)
+	var row := HBoxContainer.new()
+	panel.add_child(row)
+	_heading(row, Label.new(),caption,Art.INK,ScreenFit.font(14))
+	var amount := Label.new()
+	_heading(row,amount,value,Art.TEAL,ScreenFit.font(14))
+	amount.size_flags_horizontal = SIZE_SHRINK_END
 
 
 func _fill_body() -> void:
@@ -238,13 +288,25 @@ func _fill_body() -> void:
 	var lost := int(_stats.get("lost", 0))
 	var rent := int(_stats.get("rent", 0))
 	var tax := int(_stats.get("tax", 0))
-	_row("营业额", "¥%d" % int(_stats.get("revenue", 0)), UIStyle.GOLD)
-	_row("成交 %d 单 · 流失 %d 单" % [done, lost], _rating_line(), UIStyle.INK)
+	_summary.add_theme_constant_override("v_separation",5)
+	_summary.add_theme_constant_override("h_separation",7)
+	_body.add_child(_summary)
+	var accounts: Dictionary = _stats.get("accounts",{})
+	_entry("营业额","¥%d" % _stats.get("revenue",0))
+	_entry("成交","%d 单" % done)
+	_entry("消耗原料","¥%d" % accounts.food if accounts.has("food") else "—")
+	_entry("房租","¥%d" % rent)
+	_entry("进货净支出","¥%d" % accounts.stock if accounts.has("stock") else "—")
+	_entry("当前现金","¥%d" % GameState.money)
+	_entry("跑单","%d 单" % lost)
+	_entry("快手上菜","%d 单" % int(_stats.get("fast",0)))
+	_entry("平均等待","%.1f 秒" % float(_stats.get("avg_wait",0)))
+	_entry("上日利润","¥%d" % _stats.get("prev_net",0) if _stats.get("has_prev",false) else "—")
 	if _stats.has("service"):
 		var summary: Dictionary = _stats.service
-		_paragraph("服务 %d 分　·　等不及 %d　婉拒 %d　未交 %d　·　另有 %d 位候位未下单" % [
+		_paragraph("服务 %d 分　·　等不及 %d　婉拒 %d　未交 %d" % [
 			summary.quality, maxi(0, lost - int(summary.declined) - int(summary.unfinished)),
-			summary.declined, summary.unfinished, summary.passed], D_INK)
+			summary.declined, summary.unfinished], D_INK)
 	_story()
 	var front := _body
 	if not _stats.get("branches", []).is_empty():
@@ -310,7 +372,6 @@ func _fill_body() -> void:
 		_insights(book)
 	_row("历史最高", "¥%d" % GameState.best_revenue, UIStyle.DIM)
 	_body = front
-	_row("手上现金", "¥%d" % GameState.money, UIStyle.GOLD)
 
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 6)
@@ -323,7 +384,7 @@ func _fill_body() -> void:
 
 	# 明天那一格单独成块：这是"看完账，知道明天该干什么"的落点
 	var box := PanelContainer.new()
-	box.add_theme_stylebox_override("panel", UIStyle.card(D_SOFT, 14, D_EDGE, 1, 14))
+	box.add_theme_stylebox_override("panel", Ledger.row_card(false, 12))
 	_body.add_child(box)
 	var inner := VBoxContainer.new()
 	inner.add_theme_constant_override("separation", 6)
@@ -435,7 +496,8 @@ func _coach_block() -> void:
 			btn.text = String(j[0])
 			btn.focus_mode = Control.FOCUS_ALL
 			btn.custom_minimum_size = Vector2(0, 44)
-			UIStyle.paint_button(btn, UIStyle.GOLD, UIStyle.ON_GOLD, 15)
+			Ledger.button(btn,true)
+			btn.add_theme_font_size_override("font_size",15)
 			var tab := int(j[1])
 			btn.pressed.connect(func(): _jump_tab(tab))
 			foot.add_child(btn)
@@ -545,7 +607,7 @@ func _row(key: String, value: String, color: Color) -> void:
 	_body.add_child(sep)
 
 
-## 浅底那套语义色（INK/DIM/GOLD/RED/GREEN）挪到深底上：同一份"意思"，换成夜里的亮度
+## 收支明细使用对比更高的文字颜色。
 func _dk(c: Color) -> Color:
 	if c == UIStyle.INK:
 		return D_INK

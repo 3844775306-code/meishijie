@@ -2,8 +2,9 @@ extends Node2D
 ## 预渲染帧的脚点和托盘坐标都来自同一台正交相机。逻辑位置仍由角色控制。
 const GRID := preload("res://scenes/islands.gd")
 const PALMS := preload("res://assets/textures/clay/palms.gd")
-const CHEF := preload("res://assets/textures/clay/chef.png")
-const TRAY := preload("res://assets/textures/clay/tray.png")
+var chef_index := -1
+var walking_sheet: Texture2D
+var tray_sheet: Texture2D
 const MODEL := Vector2(144, 180)
 const FOOT := Vector2(56, 148)
 const STRIDE := 68.0
@@ -36,8 +37,20 @@ func _ready() -> void:
 		_scale = 0.83
 		pose = 6
 	else:
-		sheet = CHEF
+		set_chef(RunMode.album.equipped_chef() if local else 0)
 	_process(0)
+
+
+func set_chef(value: Variant) -> void:
+	var index := RunMode.album.chef_index(value)
+	if role >= 0 or index == chef_index:
+		return
+	chef_index = index
+	walking_sheet = RunMode.album.chef_sheet(index)
+	tray_sheet = RunMode.album.chef_sheet(index,true)
+	sheet = tray_sheet if held else walking_sheet
+	_drawn_pose = -1
+	queue_redraw()
 
 
 func reach(direction: Vector2) -> void:
@@ -98,7 +111,7 @@ func _process(delta: float) -> void:
 				pose = 14
 	held = item
 	if not staff:
-		sheet = TRAY if held else CHEF
+		sheet = tray_sheet if held else walking_sheet
 	if held:
 		var pt: Array = (PALMS.CREW if staff else PALMS.PLATE)[angle][pose]
 		_food_at = Vector2(pt[0], pt[1]) * _scale

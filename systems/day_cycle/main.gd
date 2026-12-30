@@ -22,7 +22,16 @@ const STOP_ORDERS := 10.0
 const GRACE := 20.0
 var grace_left := 0.0
 var running := false
+var voyage
 var workers: Array = []
+var service_plan
+var service_count := 0
+var service_alert := -1
+var shift_failed := false
+var first_missed := ""
+var wave_caption := ""
+var service_menu := []
+
 var coop := preload("res://systems/net/coop_round.gd").new()
 var opened_day := 1
 var morning: Dictionary = {}
@@ -31,6 +40,8 @@ var snacks := preload("res://systems/order/snack_line.gd").new()
 var snack_panel
 var handover: Array[ItemDef] = []
 var handover_button: Button
+var spare_hand: ItemDef
+var spare_mark := false
 var pause_menu: Control = null
 var _shop: Control = null
 ## 开张前那一屏「今日价目表」（改价用的）
@@ -78,11 +89,19 @@ func _ready() -> void:
 	snack_panel.setup(self)
 	_ensure_trays()          # 先补齐 Tray2/Tray3，下面才摆得到它们
 	_apply_plan()
+	if RunMode.challenge.trip>=0:
+		var positions := KitchenPlan.slots(GameState.kitchen_plan)
+		if positions.has("Tray2"):
+			GameState.tray_count = 2
+			for item in ["Tray","Tray2"]:
+				GameState.station_cells[item] = positions[item]
+		voyage = preload("res://systems/terrain/voyage.gd").new()
+		voyage.setup(self,RunMode.challenge.trip)
 	_seed_tray()
 	# 断点续玩：先把"上次停在哪"记下来——start_day() 会把 stage 翻回 day
 	var resume: StringName = GameState.stage
 	start_day(resume == &"day")
-	if resume == &"day" and not Net.is_client():
+	if resume == &"day" and RunMode.is_career() and not Net.is_client():
 		_remember_opening()
 	# 第一次玩不再弹说明页：HUD 会挂出一条新手任务卡，边玩边教
 	_setup_net()
@@ -102,9 +121,12 @@ func _ready() -> void:
 				banner += " · 双人同时踩圆盘开门，隔墙可投掷"
 			else:
 				banner += " · 厨房分区，走进中间那格换边"
+	if voyage: banner = voyage.spec.title+" · "+voyage.spec.hint
 	if banner != "":
 		EventBus.toast.emit(banner)
 	_build_pause()
+	if RunMode.flavor.playing and RunMode.flavor.has(23):
+		handover_button = hud._top_button("Handover","换手 · 空  H",Vector2(24,108),Vector2(186,40),swap_flavor)
 	hud.setup_desk(self)
 	# 最后一步：按上次的现场摆回来（营业中的快照 / 打烊卡 / 商店 / 价目表）
 	_resume_from_stage(resume)
@@ -159,7 +181,7 @@ func _remember_opening() -> void:
 
 
 func restart_shift() -> bool:
-	if not running or Net.is_client() or morning.is_empty() or opened_day != GameState.day_index:
+	if (not running and not shift_failed) or Net.is_client() or morning.is_empty() or opened_day != GameState.day_index:
 		return false
 	running = false
 	# 禁止离场前的快照回调把刚刚还原的档又写成原现场。
@@ -213,7 +235,7 @@ func _build_snapshot() -> Dictionary:
 	if pl:
 		pos = [pl.global_position.x, pl.global_position.y]
 	return {
-		"t": time_left,
+		"t": time_left, "service_menu":service_menu, "duration":day_duration,
 		"opening": morning,
 		"spawn_cd": _spawn_cooldown, "grace": grace_left, "service": orders.pack_service(),
 		"counters": GameState.day_counters(),
@@ -362,6 +384,7 @@ func _hold_world_for_panels() -> void:
 ## 上下两排（顾客侧 / 备料）和左右竖柜所有格局共用，所以料箱和出餐口不会动。
 func _apply_plan() -> void:
 	var plan: StringName = GameState.plan_pin
+	if RunMode.challenge.trip>=0: plan = KitchenPlan.voyage(RunMode.challenge.trip)
 	if plan == &"" or not KitchenPlan.has_plan(plan):
 		# 章节由 Theme 节点按天数算，这里只负责取格局
 		var chapter := 1
@@ -462,7 +485,8 @@ func _apply_run_mode() -> void:
 	GameState.grant_all()                       # 生涯以外的模式不玩购买：台子和配方全给
 	GameState.reset_day()
 	GameState.seen_tutorial = true
-	GameState.helper_left = 0.0
+	if RunMode.challenge.mode != "flavor":
+		GameState.helper_left = 0.0
 	GameState.money = RunMode.start_money()
 	GameState.menu_ids.clear()
 	GameState.sync_menu()
@@ -511,6 +535,21 @@ func _update_handover() -> void:
 	handover_button.visible = not handover.is_empty()
 	if handover:
 		handover_button.text = "接手 %s　H（%d）" % [handover[0].display_name, handover.size()]
+
+
+func swap_flavor() -> void:
+	if not RunMode.flavor.playing or not RunMode.flavor.has(23) or not running or get_tree().paused or actions.carried or $Player.charging or has_node("Flying"):
+		return
+	var current := GameState.hand
+	var marked := GameState.hand_dirty_marked
+	if spare_hand:
+		GameState.pick(spare_hand)
+	else:
+		GameState.clear_hand()
+	GameState.hand_dirty_marked = spare_mark
+	spare_hand = current
+	spare_mark = marked
+	handover_button.text = "换手 · %s  H" % (spare_hand.display_name if spare_hand else "空")
 
 
 func take_handover() -> void:
@@ -564,10 +603,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.keycode == KEY_B:
 			open_shop_live()
 			get_viewport().set_input_as_handled()
+		elif event.keycode == KEY_H and RunMode.flavor.playing and RunMode.flavor.has(23):
+			swap_flavor()
+			get_viewport().set_input_as_handled()
 		elif event.keycode == KEY_H and handover:
 			take_handover()
 			get_viewport().set_input_as_handled()
-		elif event.keycode == KEY_T and pause_menu:
+		elif event.keycode == KEY_T and pause_menu and RunMode.is_career():
 			pause_menu.confirm_close()
 			get_viewport().set_input_as_handled()
 
@@ -587,6 +629,9 @@ func start_day(begin_shift := true) -> void:
 	_settled = false
 	# 原料价按"第几天"重算一遍（确定性）：读档进来、换场景进来都和打烊时看到的一致
 	GameState.roll_market()
+	if RunMode.is_career() and begin_shift:
+		_plan_shift()
+		RunMode.challenge.paced_shift = service_plan!=null
 	time_left = day_duration
 	grace_left = 0.0
 	orders.restore_service({})
@@ -612,7 +657,7 @@ func start_day(begin_shift := true) -> void:
 			bill += " + 本周税 ¥%d（今天结）" % tax
 		else:
 			bill += " · %d 天后结税" % GameState.days_to_tax()
-		EventBus.toast.emit(bill if ScreenFit.touch else bill + "　（B 商店 · T 提前打烊）")
+		EventBus.toast.emit(bill if ScreenFit.touch else bill + "　（B 商店 · 零跑单）")
 	# 特殊日子：今天多一个通关目标，开张先说一声（横幅会一直挂着进度）
 	var sp_today := GameState.special_today()
 	if not sp_today.is_empty():
@@ -661,7 +706,12 @@ func _apply_upgrades() -> void:
 	$Orders.base_patience = (44.0 + 4.0 * GameState.up_patience + 2.0 * GameState.district.seats) * RunMode.patience_scale() * pace
 	_apply_unlocks()
 	GameState.sync_menu()
-	$Orders.set_menu(GameState.active_menu())
+	if service_plan:
+		var available: Array[ItemDef] = []
+		for id in service_menu: available.append(StationLibrary.find_item(id))
+		$Orders.set_menu(available)
+	else:
+		$Orders.set_menu(GameState.active_menu())
 	refresh_helper()
 
 
@@ -678,6 +728,8 @@ func _init_staff() -> void:
 
 func refresh_helper() -> void:
 	for member in workers:
+		if RunMode.flavor.playing and RunMode.flavor.has(17):
+			member.speed = 350
 		member.set_active(not GameState.preparing and GameState.crew.left(member.role) > 0 and not Net.is_client())
 
 
@@ -808,8 +860,6 @@ func _advance_clock(delta: float) -> void:
 	if RunMode.is_career():
 		if before > LAST_CALL and time_left <= LAST_CALL:
 			EventBus.toast.emit("即将停止接单，打烊后还可补送 20 秒")
-		if time_left <= STOP_ORDERS:
-			orders.stop_admitting()
 		if time_left <= 0 and orders.customers:
 			if before > 0:
 				grace_left = GRACE
@@ -842,71 +892,136 @@ func _process(delta: float) -> void:
 	# 客户端：时间和顾客都由房主算，自己这边只负责"我在哪、我按了什么"
 	if Net.is_client():
 		return
+	if not RunMode.is_career():
+		if running:
+			RunMode.challenge.tick(self,delta)
+		return
+	if shift_failed: return
 	if not running:
 		if Input.is_action_just_pressed("restart"):
 			next_day()
 		return
 
-	if RunMode.end_by_clock():
-		_advance_clock(delta)
-		if not running:
-			return
-	else:
-		# 没有时钟的两种模式：HUD 那根条换个意思——无尽看"还能跑几单"，沙盒就写着玩
-		var limit := RunMode.lost_limit()
-		if limit > 0:
-			hud.set_time(1.0 - float(GameState.orders_lost) / float(limit),
-				"还能跑 %d 单" % maxi(limit - GameState.orders_lost, 0))
-			if GameState.orders_lost >= limit:
-				_end_day()
-				return
-			# 夜市越到后面越没耐心：每做完一单全场的耐心上限往下磨
-			orders.base_patience = maxf(44.0 * RunMode.patience_scale() - 0.8 * float(GameState.orders_done), 22.0)
-		else:
-			hud.set_time(1.0, "沙盒 · 随便练")
-			# 沙盒许诺"料和盘子用不完"：定时补满，别让人卡在空箱子上
-			_sandbox_topup -= delta
-			if _sandbox_topup <= 0.0:
-				_sandbox_topup = 2.0
-				for it in GameState.ingredients():
-					if GameState.stock_of(it.id) < 20:
-						GameState.stock[it.id] = 99
-				GameState.plates_clean = maxi(GameState.plates_clean, 20)
-
+	if service_plan and GameState.orders_lost>0:
+		_end_day()
+		return
+	_advance_clock(delta)
+	if not running: return
 	GameState.life.tick(self, time_left, delta)
 	snacks.tick(self, delta)
-	if not RunMode.is_career() or time_left > STOP_ORDERS:
+	if service_plan:
+		_tick_service()
+		if not running: return
+	else:
+		# 旧版营业中的断点沿用开局时的规则，当晚结账后再切换。
 		_spawn_cooldown -= delta
-		var arriving := _spawn_cooldown <= 0.0
-		if RunMode.is_career():
-			var due := GameState.life.serial >= 3 and GameState.journey.next_course(GameState.day_index, time_left) >= 0
-			var reserve := GameState.life.serial >= 3 and GameState.journey.next_course(GameState.day_index, time_left, 8) >= 0
-			if due and orders.can_spawn():
+		if time_left>STOP_ORDERS:
+			if _feast_due() and orders.can_spawn():
 				orders.spawn()
-				arriving = true
-			else:
-				orders.advance_line(delta, arriving, reserve)
-		elif arriving:
-			orders.spawn()
-		if arriving:
-			_spawn_cooldown = _interval_now()
-
+				_spawn_cooldown = _interval_now()
+			elif _spawn_cooldown<=0:
+				orders.admit(_feast_due(8))
+				_spawn_cooldown = _interval_now()
+		hud.set_forecast(GameState.life.headline(time_left))
 	_tick_helper(delta)
-	# 特殊日横幅：今天的目标和实时进度。没有特殊日时这一行自动消失
 	hud.set_special(GameState.special_line())
-	hud.set_forecast(GameState.life.headline(time_left))
-
-	# 断点续玩：营业中每 2 秒把现场落一次盘（掉电最多丢 2 秒）。
-	# 客人的现场由房主算，客人自己这边不存（存了也只是半份）；房主联机时照存，那个档就是这一局
-	if RunMode.is_career() and not Net.is_client():
-		_auto_save_t -= delta
-		if _auto_save_t <= 0.0:
-			_auto_save_t = 2.0
-			SaveManager.save_game()
+	_auto_save_t -= delta
+	if _auto_save_t <= 0.0:
+		_auto_save_t = 2.0
+		SaveManager.save_game()
 
 
-## 雇工按秒计薪：只在营业中走钟（打烊、商店、价目表都不扣）。
-## 走到 0 就地放人走，HUD 上的按钮又能点了。
+func _plan_shift() -> void:
+	var snap: Dictionary = GameState.snap
+	if snap.has("t") and not snap.get("service_menu",[]):
+		day_duration = 120.0
+		return
+	var difficulty := clampi(GameState.day_index-1,0,35)
+	service_count = 20+roundi(30.0*difficulty/35.0)
+	day_duration = minf(580,service_count*11+32)
+	service_menu = snap.get("service_menu",[]).duplicate()
+	if not service_menu:
+		for it in GameState.active_menu():
+			if GameState.can_cook(it.id): service_menu.append(String(it.id))
+	if not service_menu: service_menu = ["fries"]
+	var spec := {"orders":service_count,"menu":service_menu,"phases":["shop"],"goal":"serve",
+		"patience":44,"span":day_duration-30}
+	service_plan = preload("res://core/campaign/rush.gd").new()
+	service_plan.build(difficulty,spec,GameState.life.calendar_seed+GameState.day_index)
+
+
+func _feast_due(soon := 0.0) -> bool:
+	return GameState.life.serial>=3 and GameState.journey.next_course(GameState.day_index,time_left,soon)>=0
+
+
+func _tick_service() -> void:
+	var n := GameState.life.serial
+	var elapsed := day_duration-time_left
+	var row: Array = service_plan.batches[0]
+	var current: Dictionary = service_plan.meals[row[clampi(n,1,service_count)][3]]
+	var caption := "%s · 送达 %d/%d · 零跑单"%[current.title,GameState.orders_done,service_count]
+	for meal in service_plan.meals:
+		if meal.first<=n or meal.start+1.2-elapsed>8.0: continue
+		caption = "%s将至 · %d 单 · 主菜%s"%[meal.title,meal.size,StationLibrary.find_item(meal.main).display_name]
+		if service_alert!=meal.first:
+			service_alert = meal.first
+			EventBus.toast.emit(caption)
+			Sfx.play(&"ping",-10.0)
+		break
+	wave_caption = caption
+	hud.set_forecast(caption)
+	# 拼桌和压轴替换下一张普通单，给预约留位，仍受总单数限制。
+	if n<service_count and orders.can_spawn():
+		if _feast_due():
+			orders.spawn()
+		elif elapsed>=float(row[n+1][0])+1.2:
+			orders.admit(_feast_due(8))
+	if GameState.orders_done>=service_count and orders.customers.is_empty():
+		_end_day()
+
+
+func _retry_home() -> void:
+	SaveManager.snapshot_provider = Callable()
+	GameState.from_dict(morning.duplicate(true))
+	GameState.stage = &"day"
+	_back_to_menu()
+
+
+func _failed_shift() -> void:
+	shift_failed = true
+	var layer := CanvasLayer.new()
+	layer.layer = 151
+	layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(layer)
+	var center := CenterContainer.new()
+	layer.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var panel := PanelContainer.new()
+	center.add_child(panel)
+	var style := preload("res://ui/ledger_style.gd")
+	style.board(panel,22,true)
+	var col := VBoxContainer.new()
+	panel.add_child(col)
+	var label := Label.new()
+	col.add_child(label)
+	style.heading(label)
+	var idx := clampi(GameState.life.serial,1,service_count)
+	var meal: String = service_plan.meals[service_plan.batches[0][idx][3]].title
+	if first_missed: meal = first_missed
+	label.text = "第 %d 天 · %s未过关"%[opened_day,meal]
+	var detail := Label.new()
+	col.add_child(detail)
+	detail.add_theme_color_override("font_color",style.INK)
+	detail.text = "交齐 %d/%d 单 · 跑单 %d\n重试恢复开门时的资金、库存和摆位。"%[GameState.orders_done,service_count,GameState.orders_lost]
+	for option in [["重试今天",restart_shift],["回主菜单",_retry_home]]:
+		var b := Button.new()
+		col.add_child(b)
+		style.button(b)
+		b.text = option[0]
+		b.pressed.connect(option[1])
+	col.get_child(2).grab_focus()
+
+
 func _tick_helper(delta: float) -> void:
 	for member in workers:
 		if GameState.crew.work(member.role, delta):
@@ -1048,11 +1163,17 @@ func _end_day() -> void:
 		hud.desk.receipt.close()
 	orders.freeze_all()
 	_freeze_world(true)
+	if not RunMode.is_career():
+		RunMode.challenge.settle(self)
+		return
+	if service_plan and (GameState.orders_lost>0 or GameState.orders_done<service_count):
+		_failed_shift()
+		return
 	var done: int = GameState.orders_done
 	var avg_wait := GameState.wait_total / float(done) if done > 0 else 0.0
 	# 收摊时按今天的成交率再挪一下口碑（好日子加分、烂日子扣分），然后连"今天一共变了多少"一起报
 	var service: Dictionary = orders.pack_service()
-	service["quality"] = GameState.service_score(done, GameState.orders_lost, avg_wait, orders.passed)
+	service["quality"] = GameState.service_score(done, GameState.orders_lost, avg_wait)
 	GameState.rating_on_day_end(done, GameState.orders_lost, service.quality)
 	var stats := {
 		"revenue": GameState.day_revenue,
@@ -1326,6 +1447,9 @@ func _close_live_shop() -> void:
 
 ## 提前打烊：少赚点，但账单不等人。走的是和自然打烊完全一样的一套结账流程
 func close_early() -> void:
+	if service_plan and GameState.orders_done<service_count:
+		EventBus.toast.emit("交齐 %d 单才能收摊，可在暂停页重试今天"%service_count)
+		return
 	if GameState.preparing or not running or Net.is_client():
 		return
 	if pause_menu and pause_menu.visible:

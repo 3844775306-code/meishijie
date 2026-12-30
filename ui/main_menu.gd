@@ -8,11 +8,19 @@ const STAGES := {"day": "营业中", "result": "已打烊", "shop": "进货中",
 const SORT := [["modified", "最近"], ["created", "新建"], ["day", "天数"], ["size", "大小"]]
 var record_order := 0
 var _awning := preload("res://ui/storefront.gd").new()
-var _card := PanelContainer.new()
-var _body := VBoxContainer.new()
-var _summary: Label
-var _tools: HBoxContainer
+const Art := preload("res://ui/journey_style.gd")
+const Page := preload("res://ui/campaign/page.gd")
+const Book := preload("res://core/campaign/chapters.gd")
+var _card := Page.new()
+var _body := Control.new()
+var _extras := Control.new()
+var _sound: Button
+var _preferences: Button
+var _more: Button
+var _volume := 0.85
+var _showing_modes := false
 var _primary: Button
+var _career: Button
 var _net: Button
 var _playable := false
 var _overlay: Control
@@ -22,15 +30,37 @@ var _net_input: LineEdit
 var _ip_btn: Button
 var _ip_touch := false
 var _status: Label
+var _version: Button
+var _festival: Button
 
 
 func _ready() -> void:
+	RunMode.arena.leave()
+	RunMode.live_book.reset()
+	RunMode.campaign.load_progress()
+	RunMode.challenge = preload("res://core/street_round.gd").new()
+	_check_build.call_deferred()
+	RunMode.flavor.resume()
+	if RunMode.flavor.reopen:
+		RunMode.flavor.reopen = false
+		_flavor.call_deferred()
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	add_child(_awning)
 	add_child(_card)
-	_card.add_child(_body)
-	_card.minimum_size_changed.connect(_refit.bind(_card))
+	_card.mouse_filter = MOUSE_FILTER_IGNORE
+	_card.put(_card,_body,Rect2(0,0,400,472))
+	_card.put(_body,_extras,Rect2(0,0,400,472))
+	_version = _card.action(_card,"版本更新",Rect2(0,0,115,46),_show_versions)
+	Art.skin(_version,Art.JADE)
+	_sound = _card.action(_card,"",Rect2(0,0,52,52),_toggle_sound)
+	_preferences = _card.action(_card,"",Rect2(0,0,52,52),_on_settings)
+	Art.icon_button(_preferences,Art.OPTIONS,"设置")
+	_more = _card.action(_card,"更多玩法",Rect2(0,0,143,52),_toggle_more,false,21)
+	Art.skin(_more,Art.JADE)
+	RunMode.releases.changed.connect(_update_label)
+	_update_label()
 	_build_buttons()
+	RunMode.live_book.changed.connect(_refresh_journey)
 	ScreenFit.changed.connect(_layout)
 	Ledger.enter(_card, false)
 	_primary.grab_focus()
@@ -39,47 +69,136 @@ func _ready() -> void:
 		print("[boot] menu dishes=%d recipes=%d" % [StationLibrary.sellable().size(), StationLibrary.recipes.size()])
 
 
-func _build_buttons() -> void:
+func _update_label() -> void:
+	var u = RunMode.releases
+	_version.text = "发现新版" if u.newer() else ("检查更新" if u.blocked else "v"+u.VERSION.trim_suffix("-test"))
+
+
+func _show_versions() -> void:
+	preload("res://ui/update_panel.gd").new().show_in(self)
+
+
+func _check_build() -> void:
+	var u = RunMode.releases
+	await u.check()
+	if not is_inside_tree(): return
+	if not u.blocked:
+		RunMode.cloud.on_home()
+		RunMode.live_book.refresh()
+	if u.policy and u.prompted!=int(u.policy.revision) and (u.newer() or u.policy.notice or u.blocked) and _card.visible:
+		u.prompted = int(u.policy.revision)
+		_show_versions()
+
+
+func _toggle_sound() -> void:
+	if Settings.master_volume>0:
+		_volume = Settings.master_volume
+		Settings.set_master(0)
+	else:
+		Settings.set_master(_volume)
+	_sound_icon()
+
+
+func _sound_icon() -> void:
+	var muted := Settings.master_volume<=0
+	Art.icon_button(_sound,Art.MUTED if muted else Art.SOUND,"开启声音" if muted else "关闭声音")
+
+
+func _toggle_more() -> void:
+	_showing_modes = not _showing_modes
+	_extras.visible = _showing_modes
+	_more.text = "主线旅程" if _extras.visible else "更多玩法"
 	for child in _body.get_children():
-		_body.remove_child(child)
-		child.queue_free()
+		if child!=_extras: child.visible = not _extras.visible
+	(_career if _extras.visible else _primary).grab_focus()
+	Ledger.enter(_body)
+
+
+func _refresh_journey() -> void:
+	if RunMode.live_book.revision!=_body.get_meta("revision",0):
+		_build_buttons()
+
+
+func _build_buttons() -> void:
+	for parent in [_body,_extras]:
+		for child in parent.get_children():
+			if child!=_extras:
+				parent.remove_child(child)
+				child.queue_free()
+	# 只在取主线封面、关卡名时读已验证的活动关卡，其他玩法仍用内置目录。
+	RunMode.live_book.activate()
+	_body.set_meta("revision",RunMode.live_book.revision)
+	var journey = RunMode.campaign
+	var index: int = journey.next_stage()
+	var spec: Dictionary = Book.STAGES[index]
+	var chapter: String = spec.get("chapter",spec.map)
+	var levels := Book.on_map(chapter)
+	var page := Book.maps().find(chapter)
+	var caption := "开始闯关" if journey.records.is_empty() else ("重温关卡" if journey.cleared(index) else "继续闯关")
+	Art.frame(_body,Rect2(0,0,400,472),Art.WOOD)
+	Art.frame(_body,Rect2(9,10,382,451),Art.PAPER)
+	var cover := _card.action(_body,"",Rect2(12,13,376,189),_campaign)
+	cover.accessibility_name = "查看旅途地图"
+	Art.skin(cover,Art.CLEAR)
+	Art.cover(cover,chapter)
+	Art.frame(cover,Rect2(17,98,90,36),Art.RED)
+	_card.text(cover,"第 %02d 站"%(page+1),Rect2(17,96,90,36),16,Art.CREAM)
+	_card.text(cover,Book.MAPS[chapter].title,Rect2(18,132,265,51),35,Art.CREAM,HORIZONTAL_ALIGNMENT_LEFT)
+	for i in mini(levels.size(),5):
+		var diamond := _card.text(cover,"◆" if journey.cleared(levels[i]) or levels[i]==index else "◇",Rect2(360-15*(mini(5,levels.size())-i),137,18,40),17,Color.WHITE if levels[i]==index else Art.GOLD)
+		diamond.add_theme_color_override("font_shadow_color",Art.INK)
+	_card.text(_body,"第 %d 关   |   %s"%[index+1,spec.title],Rect2(20,204,360,47),21,Art.INK)
+	RunMode.live_book.reset()
+	_primary = _card.action(_body,caption,Rect2(34,254,332,76),_campaign.bind(true),true,29)
+	_card.picture(_primary,Art.mark(Art.STAR),Rect2(22,23,24,24))
+	_card.text(_primary,"›",Rect2(284,9,38,52),34,Art.GOLD)
+	Art.frame(_body,Rect2(78,-22,244,55),Art.JADE)
+	_card.text(_body,"主 线 旅 程",Rect2(78,-25,244,55),23,Art.CREAM)
+	_card.picture(_body,Art.mark(Art.KNOT),Rect2(382,275,40,142))
+	var dock := [["旅途地图",_campaign,Art.COMPASS],["街坊菜谱",_on_recipes,Art.BOOK],
+		["成就簿",func(): preload("res://ui/live_book_panel.gd").new().show_in(self),Art.MEDAL]]
+	for i in dock.size():
+		var b := _card.action(_body,"",Rect2(24+i*119,348,113,94),dock[i][1])
+		b.accessibility_name = dock[i][0]
+		Art.skin(b,Art.CLEAR)
+		_card.picture(b,Art.mark(dock[i][2]),Rect2(30,2,53,53))
+		_card.text(b,dock[i][0],Rect2(0,54,113,35),18,Art.INK)
+		if i==2: _festival = b
+	_build_more()
+	_extras.visible = _showing_modes
+	if _showing_modes:
+		for node in _body.get_children():
+			if node!=_extras: node.hide()
+	_layout()
+
+
+func _build_more() -> void:
 	var alive := SaveManager.playable_saves()
 	_playable = not alive.is_empty()
-	_summary = _text(_body, "街坊小厨   ·   新店开张", 20, Ledger.INK)
-	_summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_summary.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_summary.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	Art.frame(_extras,Rect2(0,0,400,472),Art.WOOD)
+	Art.frame(_extras,Rect2(9,10,382,451),Art.PAPER)
+	Art.frame(_extras,Rect2(78,-22,244,55),Art.JADE)
+	_card.text(_extras,"更多玩法",Rect2(78,-25,244,55),23,Art.CREAM)
+	var note := "街坊小厨   ·   新店开张"
 	if _playable:
 		var last: Dictionary = alive[0]
-		_summary.text = "%s  ·  第 %d 天  ·  %s" % [last.store, last.day, STAGES.get(last.stage, "营业中")]
-	_primary = _action(_body, "继续营业" if _playable else "开张营业", _on_continue, true)
-	_primary.icon = Ledger.mark(3)
-	_primary.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_primary.expand_icon = true
-	var row := _row(_body)
-	var start := _action(row, "新开一摊" if _playable else "存档", _on_new_game if _playable else _manage_saves)
-	Ledger.icon(start, 0)
-	_net = _action(row, "双人联机", _on_net)
-	Ledger.icon(_net, 1)
+		note = "%s  ·  第 %d 天  ·  %s" % [last.store, last.day, STAGES.get(last.stage, "营业中")]
+	_card.text(_extras,note,Rect2(19,42,362,49),19)
+	var actions := [["继续营业" if _playable else "开张营业",_gate.bind(3,_on_continue),3],
+		["双人联机",_gate.bind(6,_on_net),6],["百味人生",_gate.bind(9,_flavor),9],
+		["竞技大厅",_street,0],["经营记录",_gate.bind(3,_on_record),3],["收藏",_flavor.bind(true),0],
+		["操作说明",_on_help,0],["返回" if OS.has_feature("web") else "退出",_toggle_more if OS.has_feature("web") else _on_quit,0]]
+	for i in actions.size():
+		var a: Array = actions[i]
+		var b := _card.action(_extras,a[0],Rect2(24+180*(i%2),96+86*floori(i/2.0),171,72),a[1],i==0,21)
+		if i==0: _career = b
+		if i==1: _net = b
+		if a[2] and not RunMode.campaign.has_mode(a[2]) and not (a[2]==3 and _playable):
+			b.tooltip_text = "通过第 %d 关解锁"%a[2]
+			b.self_modulate = Color("d4c3ab")
 	if OS.has_feature("web"):
 		_net.disabled = true
 		_net.text = "联机限客户端"
-		_net.tooltip_text = "网页版仅支持单机"
-	row = _row(_body)
-	Ledger.icon(_action(row, "菜谱", _on_recipes), 2)
-	Ledger.icon(_action(row, "经营记录", _on_record), 3)
-	_body.add_child(UIStyle.hairline(1))
-	_tools = _row(_body)
-	_action(_tools, "操作说明", _on_help)
-	_action(_tools, "设置", _on_settings)
-	if not OS.has_feature("web"):
-		_action(_tools, "退出", _on_quit)
-	for b: Button in _tools.get_children():
-		Ledger.button(b, false, Ledger.Kind.FOOTER)
-		b.icon = Ledger.mark(b.get_index())
-		b.expand_icon = true
-		b.add_theme_constant_override("h_separation", 3)
-	_layout()
 
 
 func _row(parent: Node) -> HBoxContainer:
@@ -94,7 +213,7 @@ func _text(parent: Node, value: String, fs: int, color: Color) -> Label:
 	l.text = value
 	l.size.x = 320  # 首次计算换行高度时，避免零宽度把整卡撑到一字一行。
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	l.add_theme_font_size_override("font_size", ScreenFit.font(fs))
+	l.add_theme_font_size_override("font_size", ScreenFit.font(maxi(14,fs-2) if fs>=15 else fs))
 	l.add_theme_color_override("font_color", color)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	parent.add_child(l)
@@ -105,8 +224,8 @@ func _action(parent: Node, caption: String, cb: Callable, primary := false) -> B
 	var b := Button.new()
 	b.text = caption
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	Ledger.button(b, primary, Ledger.Kind.OPEN_SHOP if parent == _body and primary else Ledger.Kind.ACTION)
-	UIStyle.fit_button(b)
+	Ledger.button(b, primary, Ledger.Kind.ACTION)
+	UIStyle.fit_button(b,14)
 	b.pressed.connect(func():
 		Sfx.play(&"ui", -9.0, 1.05)
 		cb.call())
@@ -115,47 +234,22 @@ func _action(parent: Node, caption: String, cb: Callable, primary := false) -> B
 
 
 func _layout() -> void:
-	var k := ScreenFit.unit
-	var area := ScreenFit.safe.size / k
-	var stack := area.x < 550 or ScreenFit.portrait
-	var width := minf(area.x - 22, 472 if stack else clampf(area.x * 0.415, 304, 712))
-	var height := minf(area.y - 20, width * 1.09)
-	if stack:
-		height = minf(area.y - 16, minf(width * 1.16, maxf(306, area.y * 0.53)))
-	var tight := height < 370
-	var pad := clampi(int(height * 0.06), 13, 40)
-	Ledger.board(_card, pad, true)
-	_body.alignment = BoxContainer.ALIGNMENT_CENTER
-	_body.add_theme_constant_override("separation", clampi(int(height * 0.023), 4, 20))
-	_summary.visible = height >= 304
-	_summary.add_theme_font_size_override("font_size", ScreenFit.font(clampi(int(width / 20), 14, 30)))
-	for b: Button in _body.find_children("*", "Button", true, false):
-		if b == _primary:
-			b.add_theme_constant_override("icon_max_width", clampi(int(width * 0.065), 18, 38))
-			UIStyle.fit_button(b, clampi(int(width * 0.067), 20, 46), maxf(46, height * 0.166))
-		elif b.get_parent() == _tools:
-			var room := (width - pad * 2 - 16) / _tools.get_child_count()
-			var space := room - ScreenFit.font(clampi(int(width / 23), 13, 25)) * b.text.length() - 10
-			b.icon = Ledger.mark(b.get_index()) if space >= 15 else null
-			b.add_theme_constant_override("icon_max_width", clampi(int(minf(space, width / 18)), 15, 31))
-			UIStyle.fit_button(b, clampi(int(width / 23), 13, 25), maxf(44, height * 0.104), 2)
-		else:
-			var fs := clampi(int(width / 20), 14, 32)
-			if b.disabled:
-				fs = maxi(12, fs - 3)
-			UIStyle.fit_button(b, fs, maxf(44, height * 0.16), 3 if tight else 6)
-			b.add_theme_constant_override("icon_max_width", int(width * (0.086 if tight else 0.124)))
-			b.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
-			b.clip_text = true
-	var offset := Vector2(area.x * 0.773 - width * 0.5, (area.y - height) * 0.5)
-	offset.x = minf(area.x - width - 10, offset.x)
-	if stack:
-		offset = Vector2((area.x - width) * 0.5, area.y - height - 9)
-	_card.set_meta("target", Vector2(width, height))
-	_card.scale = Vector2.ONE * k
-	_card.size = Vector2(width, height)
-	_card.position = ScreenFit.safe.position + offset * k
-	_awning.arrange(Rect2(ScreenFit.safe.position, offset * k), stack)
+	_card.adapt()
+	var w := _card.w
+	var h := _card.h
+	var stack := _card.portrait
+	var k := minf((w-64)/400.0,(h*0.58-16)/494.0) if stack else minf(w*0.43/400.0,(h-124)/494.0)
+	k = minf(k,1.26)
+	var x := (w-400*k)*0.5 if stack else minf(w-428*k,w*0.752-200*k)
+	var y := h-482*k if stack else maxf(101.0,(h-472*k)*0.54)
+	_body.scale = Vector2.ONE*k
+	_body.position = Vector2(x,y)
+	_awning.arrange(Rect2(ScreenFit.safe.position,_body.position*_card.factor),stack)
+	_preferences.position = Vector2(w-66,12)
+	_sound.position = Vector2(w-125,12)
+	_more.position = Vector2(w-278,12)
+	_version.position = Vector2(13,15 if stack else h-60)
+	_sound_icon()
 	if is_instance_valid(_popup_card):
 		_position_popup()
 
@@ -168,12 +262,49 @@ func _suspend() -> void:
 
 
 func _restore() -> void:
+	_sound_icon()
 	_card.show()
 	_card.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
 	if is_instance_valid(_return_to) and _card.is_ancestor_of(_return_to) and _return_to.is_visible_in_tree():
 		_return_to.grab_focus()
 	else:
-		_primary.grab_focus()
+		(_career if _showing_modes else _primary).grab_focus()
+
+
+func _campaign(direct := false) -> void:
+	RunMode.campaign.enter_kitchen = direct
+	RunMode.live_book.activate()
+	RunMode.campaign.selected = RunMode.campaign.next_stage()
+	get_tree().change_scene_to_file("res://scenes/campaign.tscn")
+
+
+func _gate(after: int, launch: Callable) -> void:
+	if RunMode.campaign.has_mode(after) or (after==3 and _playable):
+		launch.call()
+		return
+	var left: int = maxi(1,after-RunMode.campaign.next_stage())
+	_popup("第 %d 关后开放"%after,"再通过 %d 关可解锁「%s」。过关即可，无需集齐星章。"%[left,RunMode.campaign.GATES[after]],[])
+
+
+func _flavor(collection := false) -> void:
+	var book := preload("res://ui/flavor_book.gd").new()
+	book.open(self,collection)
+
+
+func _street() -> void:
+	var view := preload("res://ui/street_hub.gd").new()
+	view.show_in(self)
+
+
+func _launch_street(kind: String, session: Dictionary) -> void:
+	if kind in ["daily","flavor"]:
+		RunMode.challenge.begin(kind,session)
+		get_tree().change_scene_to_file("res://scenes/campaign.tscn")
+		return
+	if not await _prepare_room():
+		return
+	RunMode.challenge.begin(kind,session)
+	_enter_game()
 
 
 func _on_continue() -> void:
@@ -253,26 +384,38 @@ func _on_settings() -> void:
 
 
 func _on_net() -> void:
+	if RunMode.releases.blocked:
+		_show_versions()
+		return
 	if _overlay:
 		_close_overlay()
 	var card := PanelContainer.new()
 	var frame := VBoxContainer.new()
 	card.add_child(frame)
+	var modes := BoxContainer.new()
+	var show_host := Button.new()
+	var show_join := Button.new()
+	for b in [show_host, show_join]:
+		b.text = "创建房间" if b == show_host else "加入房间"
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		modes.add_child(b)
 	var scroll := _scroll(frame)
+	frame.remove_child(scroll)
+	Ledger.split(frame,modes,scroll,112)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(box)
 
 	var t := Label.new()
-	t.text = "联机 · 同一个厨房"
-	t.add_theme_font_size_override("font_size", 24)
+	t.text = "双人同厨"
+	t.add_theme_font_size_override("font_size", 19)
 	t.add_theme_color_override("font_color", UIStyle.INK)
 	Ledger.heading(t)
 	box.add_child(t)
 
 	var hint := Label.new()
-	hint.text = "两台设备连到同一局域网。房主开房并保存进度，搭档填入房主的 IP 加入。"
+	hint.text = "两台设备连接同一局域网。房主选择存档开房，负责保存进度。"
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.custom_minimum_size = Vector2.ZERO
 	hint.add_theme_font_size_override("font_size", 13)
@@ -283,7 +426,7 @@ func _on_net() -> void:
 	# 早点把话说在明面上，别让人填完 IP 点「加入」才发现没反应。
 	if OS.has_feature("web"):
 		var web_note := Label.new()
-		web_note.text = "⚠ 网页版连不了局域网：浏览器不给联机要用的 UDP 通道。双人请两头都用桌面版。"
+		web_note.text = "⚠ 网页版仅支持单人。双人请使用同版本的电脑或安卓客户端。"
 		web_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		web_note.custom_minimum_size = Vector2.ZERO
 		web_note.add_theme_font_size_override("font_size", 12)
@@ -309,10 +452,7 @@ func _on_net() -> void:
 	# 系统软键盘交给下面那个自绘小键盘，LineEdit 自己别再插一手（会两边打架）
 	_net_input.virtual_keyboard_enabled = false
 	_net_input.add_theme_font_size_override("font_size", 16)
-	_net_input.add_theme_color_override("font_color", UIStyle.INK)
-	_net_input.add_theme_color_override("caret_color", UIStyle.INK)
-	_net_input.add_theme_stylebox_override("normal", UIStyle.card(Color("fff7e7"), 10, Color("b77c4c"), 1, 10))
-	_net_input.add_theme_stylebox_override("focus", UIStyle.card(UIStyle.CARD, 12, UIStyle.GOLD, 2, 10))
+	Ledger.input_field(_net_input)
 	_net_input.gui_input.connect(_on_ip_gui_input)
 	_net_input.text_changed.connect(func(_t): _refresh_ip_btn())
 	# 手机 / 平板（含网页版）：不靠系统软键盘。安卓网页版经常"键盘弹出来但字进不去"，
@@ -355,8 +495,8 @@ func _on_net() -> void:
 	box.add_child(ip_row)
 
 	# 手指点的机器上这格得明说"点它"，不然没人会想到去点一个显示着字的格子
+	var pad_tip := Label.new()
 	if _ip_touch:
-		var pad_tip := Label.new()
 		var tip_text := "点上面的地址框，会弹出小键盘（不用系统的）"
 		if OS.has_feature("web"):
 			tip_text = "点上面的地址框就能改（网页版弹的是浏览器自己的输入框，iPad 也弹得出）"
@@ -365,11 +505,11 @@ func _on_net() -> void:
 		pad_tip.custom_minimum_size = Vector2.ZERO
 		pad_tip.add_theme_font_size_override("font_size", 12)
 		pad_tip.add_theme_color_override("font_color", UIStyle.GOLD)
-		box.add_child(pad_tip)
+	box.add_child(pad_tip)
 
 	# 自己的局域网地址：房主把这串念给对方就行，省得两边都去查网络设置
 	var myip := Label.new()
-	myip.text = "本机局域网 IP：%s（当房主时把这串告诉对方）" % _local_ip_text()
+	myip.text = "告诉搭档你的局域网 IP   %s" % _local_ip_text()
 	myip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	myip.custom_minimum_size = Vector2.ZERO
 	myip.add_theme_font_size_override("font_size", 12)
@@ -397,14 +537,34 @@ func _on_net() -> void:
 	frame.add_child(back)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	for b in card.find_children("*", "Button", true, false):
-		UIStyle.fit_button(b, 16)
+		UIStyle.fit_button(b, 14)
 
-	_popup_with(card)
-	# 一打开就把光标放进 IP 框并整段选中：想改地址直接敲，不用先摸清光标在哪。
-	# 手指点的机器不抢焦点（那格是按钮替身，抢焦点也打不了字）。
-	if _net_input and not _ip_touch:
-		_net_input.grab_focus()
-		_net_input.select_all()
+	var select_mode := func(join: bool):
+		Ledger.tab(show_host, not join)
+		Ledger.tab(show_join, join)
+		host_btn.visible = not join
+		myip.visible = not join
+		ip_row.visible = join
+		join_btn.visible = join
+		pad_tip.visible = join and _ip_touch and not OS.has_feature("web")
+		t.text = "加入搭档的厨房" if join else "创建双人厨房"
+		hint.text = "输入房主的局域网 IP，加入同一间厨房。" if join else "两台设备连接同一局域网。房主选择存档开房，负责保存进度。"
+		scroll.scroll_vertical = 0
+		if join and not _ip_touch and not OS.has_feature("web"):
+			_net_input.grab_focus()
+			_net_input.select_all()
+	show_host.pressed.connect(select_mode.bind(false))
+	show_join.pressed.connect(select_mode.bind(true))
+	if OS.has_feature("web"):
+		host_btn.disabled = true
+		join_btn.disabled = true
+		modes.hide()
+	_popup_with(card, Vector2(572, 408))
+	select_mode.call(false)
+	if OS.has_feature("web"):
+		myip.hide()
+		host_btn.hide()
+		back.grab_focus()
 
 
 func _prepare_room() -> bool:
@@ -613,17 +773,19 @@ func _open_saves(purpose: String) -> void:
 	box.add_theme_constant_override("separation", 8)
 	card.add_child(box)
 	var caption := "联机 · 新开或继续" if purpose == "host" else "挑一个存档"
-	Ledger.heading(_text(box, caption, 20, UIStyle.INK))
+	Ledger.heading(_text(box, caption, 20, UIStyle.INK),Art.BOOK)
 	var note := "进度由房主保存。" if purpose == "host" else "每次新开一摊都会单独存档。收摊的旧档可在经营记录里查看。"
 	var hint := _text(box, note, 14, UIStyle.DIM)
 	hint.name = "Hint"
-	var sort_row := _row(box)
+	var sort_row := BoxContainer.new()
 	for pair in SORT:
 		var key := String(pair[0])
 		_action(sort_row, pair[1], func():
 			_save_sort = key
 			_refresh_saves(sort_row))
 	var scroll := _scroll(box)
+	box.remove_child(scroll)
+	Ledger.split(box,sort_row,scroll)
 	_save_list_box = VBoxContainer.new()
 	_save_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_save_list_box.add_theme_constant_override("separation", 10)
@@ -642,7 +804,7 @@ func _open_saves(purpose: String) -> void:
 
 
 func _scroll(parent: Control) -> ScrollContainer:
-	var scroll := ScrollContainer.new()
+	var scroll := preload("res://ui/paged_scroll.gd").new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
@@ -654,7 +816,7 @@ func _refresh_saves(sort_row: Control) -> void:
 	for i in SORT.size():
 		var chip := sort_row.get_child(i) as Button
 		var selected: bool = _save_sort == SORT[i][0]
-		Ledger.button(chip, selected)
+		Ledger.tab(chip, selected)
 		chip.text = ("↓" if selected else "") + String(SORT[i][1])
 		UIStyle.fit_button(chip, 13, 44, 3)
 	for child in _save_list_box.get_children():
@@ -672,12 +834,7 @@ func _save_row(parent: Node, r: Dictionary, sort_row: Control) -> void:
 	var is_net := String(r.mode) == "net"
 	var row := PanelContainer.new()
 	var tone := UIStyle.DANGER if failed else (UIStyle.READY if is_net else UIStyle.PRICE)
-	var style := Ledger.row_card(false, 12)
-	if failed:
-		style.bg_color = UIStyle.BG
-	style.border_color = tone if Settings.strong_contrast else tone.lightened(0.44)
-	style.border_width_left = 5
-	row.add_theme_stylebox_override("panel", style)
+	row.add_theme_stylebox_override("panel", Ledger.row_card(failed, 9))
 	parent.add_child(row)
 	var box := VBoxContainer.new()
 	row.add_child(box)
@@ -780,8 +937,10 @@ func _popup_with(node: PanelContainer, extent := Vector2(560, 570)) -> void:
 	node.minimum_size_changed.connect(_refit.bind(node))
 	_position_popup()
 	var buttons := node.find_children("*", "Button", true, false)
-	if not buttons.is_empty():
-		buttons[0].grab_focus()
+	for b in buttons:
+		if b.is_visible_in_tree() and not b.disabled and b.focus_mode!=FOCUS_NONE:
+			b.grab_focus()
+			break
 
 
 func _position_popup() -> void:
@@ -813,7 +972,10 @@ func _close_overlay() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("pause") and _overlay:
+	if event.is_action_pressed("pause") and _card.visible and _extras.visible:
+		_toggle_more()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("pause") and _overlay:
 		if _popup_card is Pages and _popup_card.is_detail:
 			_on_record()
 		else:

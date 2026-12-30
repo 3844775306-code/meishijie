@@ -70,12 +70,18 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	hide()
 	card.set_anchors_and_offsets_preset(PRESET_TOP_LEFT)
-	UIStyle.paint_button_ghost(btn_prev)
-	UIStyle.paint_button_ghost(btn_skip)
-	UIStyle.paint_button(btn_next, UIStyle.GOLD, UIStyle.ON_GOLD)
+	var ledger = preload("res://ui/ledger_style.gd")
+	ledger.button(btn_prev)
+	ledger.button(btn_skip)
+	ledger.button(btn_next, true)
 	btn_skip.add_theme_color_override("font_color", UIStyle.DIM)
 	dots.add_theme_color_override("font_color", UIStyle.DIM)
 	_build_key_row()
+	$Card/Box/Read.swipe.connect(func(direction: int):
+		if direction < 0:
+			_prev()
+		elif index < PAGES.size() - 1:
+			_next())
 	btn_prev.pressed.connect(_prev)
 	btn_next.pressed.connect(_next)
 	btn_skip.pressed.connect(close)
@@ -103,9 +109,7 @@ func _arrange() -> void:
 	var short := area.y < 497
 	var narrow := area.x < 484
 	var spacing := 7 if short or narrow else 13
-	var sb := UIStyle.card(UIStyle.CARD, 18, UIStyle.CARD_EDGE, 2, 11 if short or narrow else 22)
-	sb.shadow_color = UIStyle.SHADOW
-	sb.shadow_size = 18
+	var sb := preload("res://ui/ledger_style.gd").sheet(11 if short or narrow else 22)
 	card.add_theme_stylebox_override("panel", sb)
 	box.add_theme_constant_override("separation", spacing)
 	$Card/Box/Foot.add_theme_constant_override("separation", spacing)

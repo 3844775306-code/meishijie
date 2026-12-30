@@ -84,6 +84,7 @@ func day_label() -> String:
 
 ## 这一局该不该有隔断：联机必有，单机只在分区日（每 5 天一次）
 func _desired_active() -> bool:
+	if RunMode.challenge.trip>=0: return false
 	if _force_active >= 0:
 		return _force_active == 1
 	if Net.is_online():

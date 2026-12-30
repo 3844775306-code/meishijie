@@ -1,4 +1,6 @@
 extends Control
+const Ledger := preload("res://ui/ledger_style.gd")
+const Art := preload("res://ui/journey_style.gd")
 ## 采购、菜单、店务、账本共用滚动区与订单数据。窄屏先选分组，九个页面仍用原有存档序号。
 signal next_day_pressed
 signal menu_pressed
@@ -15,13 +17,15 @@ var _stats: Dictionary
 var _live := false
 var _player: Node
 var meal_page := 0
+var staff_detail := -1
 var map_slot := 0
 var cargo := 0
 var _money := Label.new()
+var _crest := TextureRect.new()
 var _title := Label.new()
 var _sum := Label.new()
 var _list := VBoxContainer.new()
-var _scroll := ScrollContainer.new()
+var _scroll := preload("res://ui/paged_scroll.gd").new()
 var _budget := Label.new()
 var _foot_hint := Label.new()
 var _tabs: Array[Button] = []
@@ -39,6 +43,14 @@ var _selling := &""
 var _generation := 0
 var _marker := -1
 var grouped := false
+var _wide := false
+var _categories := BoxContainer.new()
+var _category := 0
+var _purchase := Button.new()
+var _description := Label.new()
+var _selected: Button
+var _order := Callable()
+var _catalog_grid: GridContainer
 var inner_width := 1100.0
 
 
@@ -80,17 +92,19 @@ func _p(base: int) -> int:
 
 func _build() -> void:
 	var dim := ColorRect.new()
-	dim.color = Color(0.13, 0.08, 0.04, 0.66)
+	dim.color = Ledger.DIM
 	dim.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	add_child(dim)
 	_sheet.name = "Sheet"
-	_sheet.add_theme_stylebox_override("panel", UIStyle.card(UIStyle.BG, 18, UIStyle.CARD_EDGE, 2))
+	_sheet.add_theme_stylebox_override("panel", Ledger.sheet(15))
 	add_child(_sheet)
-	var banner := UIStyle.card(Color("40261a"), 18)
-	banner.corner_radius_bottom_left = 0
-	banner.corner_radius_bottom_right = 0
-	_band.add_theme_stylebox_override("panel", banner)
+	_band.add_theme_stylebox_override("panel",Art.tile(Art.JADE))
 	_sheet.add_child(_band)
+	_crest.texture = Art.mark(Art.COMPASS)
+	_crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_crest.mouse_filter = MOUSE_FILTER_IGNORE
+	_sheet.add_child(_crest)
 	for l in [_title, _sum, _money, _budget, _foot_hint]:
 		l.clip_text = true
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -117,20 +131,40 @@ func _build() -> void:
 		b.pressed.connect(_show_tab.bind(i))
 		_sheet.add_child(b)
 		_tabs.append(b)
+	_categories.vertical = true
+	_sheet.add_child(_categories)
+	for caption in ["全部", "料箱", "机器", "小吃摊", "设施"]:
+		var key := _categories.get_child_count()
+		var filter := Button.new()
+		filter.text = caption
+		filter.pressed.connect(_filter_station.bind(key))
+		_categories.add_child(filter)
+	Ledger.sidebar(_categories,true)
+	_categories.add_theme_constant_override("separation",4)
+	for filter in _categories.get_children():
+		filter.custom_minimum_size.y = 44
+	_scroll.get_v_scroll_bar().value_changed.connect(func(_y):
+		if _categories.visible and is_instance_valid(_selected):
+			var view := _scroll.get_global_rect()
+			if not view.intersects(_selected.get_global_rect()):
+				_style_offer(_selected,false)
+				_clear_offer())
+	_description.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_description.add_theme_color_override("font_color",Art.INK)
+	_description.add_theme_constant_override("line_spacing",0)
+	_sheet.add_child(_description)
+	_sheet.add_child(_purchase)
+	_purchase.pressed.connect(_buy_selected)
 	_scroll.name = "Catalog"
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.follow_focus = true
-	_scroll.scroll_deadzone = 9
 	_sheet.add_child(_scroll)
-	var vb := _scroll.get_v_scroll_bar()
-	vb.custom_minimum_size.x = 8
-	vb.add_theme_stylebox_override("scroll", UIStyle.card(Color("e2cfb9"), 4))
-	vb.add_theme_stylebox_override("grabber", UIStyle.card(Color("977151"), 4))
-	vb.add_theme_stylebox_override("grabber_highlight", UIStyle.card(UIStyle.PRICE, 4))
-	vb.add_theme_stylebox_override("grabber_pressed", UIStyle.card(UIStyle.GOLD, 4))
 	_list.add_theme_constant_override("separation", 10)
 	_list.size_flags_horizontal = SIZE_EXPAND_FILL
 	_scroll.add_child(_list)
+	_scroll.rail.visibility_changed.connect(func():
+		_foot_hint.visible = not _categories.visible and _sheet.size.x > 625 and not _scroll.rail.visible)
 	_menu.text = "主菜单"
 	_menu.pressed.connect(func(): menu_pressed.emit())
 	_next.pressed.connect(_on_next)
@@ -151,24 +185,28 @@ func _layout() -> void:
 	var border := 6.0 if ScreenFit.compact else 16.0
 	var extent := (available - Vector2.ONE * 2 * border).min(Vector2(1210, 902)).max(Vector2(286, 270))
 	ScreenFit.center(_sheet, extent, ScreenFit.unit, border)
-	grouped = extent.x < 940 or (Settings.text_step > 0 and extent.x < 1090)
+	_wide = extent.x >= 705 and extent.y >= 354
+	grouped = extent.x < 608 or (Settings.text_step > 0 and extent.x < 645)
 	var w := extent.x
 	var h := extent.y
 	var short := h < 520
-	var pad := 8.0 if grouped else 22.0
-	var head := 41.0 if short else 74.0
+	var pad := 13.0 if grouped or w < 940 else 22.0
+	var head := (52.0 if short else 84.0) if _wide else (41.0 if short else 74.0)
 	_band.size = Vector2(w, head)
 	var first := 10.0 if short else 16.0
-	_at(_title, first, 2, w * 0.63 - first, 36, mini(ScreenFit.font(20), 16 if w < 530 else 23))
+	_crest.visible = w>=580
+	_at(_crest,first,3,32,32)
+	var start := first+(37 if _crest.visible else 0)
+	_at(_title, start, 2, w * 0.63 - start, 36, mini(ScreenFit.font(20), 16 if w < 530 else 23))
 	_at(_money, w * 0.63, 1, w * 0.37 - first, 38, 20 if w < 520 else 24)
 	_sum.visible = not short and w >= 595
 	_budget.visible = not short
-	_at(_sum, first, 37, w - 300, 30, 14)
-	_at(_budget, maxf(0, w - 285), 37, minf(w, 285) - first, 30, 14)
+	_at(_sum, first, 48 if _wide else 37, w - 300, 30, 14)
+	_at(_budget, maxf(0, w - 285), 48 if _wide else 37, minf(w, 285) - first, 30, 14)
 	_at(_menu, pad, h - 54, 112 if w >= 470 else 90, 46, 16)
-	var next_width := minf(236, w - 2 * pad - (128 if w >= 470 else 100))
+	var next_width := minf(236 if w>=650 else 140, w - 2 * pad - (128 if w >= 470 else 100))
 	_at(_next, w - pad - next_width, h - 54, next_width, 46, 17)
-	_foot_hint.visible = w > 625
+	_foot_hint.visible = w > 625 and not _scroll.rail.visible
 	_at(_foot_hint, pad + 127, h - 57, maxf(0, w - 2 * pad - 143 - next_width), 51, 14)
 	var top := head + 5
 	var groups_w := (w - 2 * pad - 15) / 4.0
@@ -177,14 +215,105 @@ func _layout() -> void:
 		_at(_groups[i], pad + (groups_w + 5) * i, top, groups_w, 44, 16)
 	if grouped:
 		top += 48
-	_tabs_geometry(top, pad, w)
-	top += 50
+	if not _wide:
+		top += 50
 	_at(_scroll, pad, top, w - pad * 2, maxf(48, h - top - 59))
-	inner_width = _scroll.size.x - 14.0
+	var nav_width := minf(360, _next.position.x - _menu.get_rect().end.x - 16)
+	var dock := Rect2(_menu.get_rect().end.x + 8 + maxf(0, (_next.position.x - _menu.get_rect().end.x - 16 - nav_width) / 2), h - 55, nav_width, 48)
+	_scroll.dock_at(_sheet, dock if nav_width >= 178 else Rect2())
+	inner_width = _scroll.size.x - 6.0
 	_refresh_header()
 	_style_button(_menu, false, 16)
 	_style_button(_next, true, 17)
 	_show_tab(_tab)
+
+
+# 横屏保留全部商店入口，工位分类和翻页不挤占商品行。
+func _wide_layout(w: float, h: float, pad: float) -> void:
+	var catalog := _categories.visible
+	_crest.visible = w >= 940
+	var x := 48 if _crest.visible else 10
+	_at(_title,x,4,165-x,44,14)
+	_at(_money,w-92,4,82,44,18)
+	var gap := 4
+	var span := floorf((w-260-gap*8)/9.0)
+	var left := 164.0
+	for i in [0,1,2,4,5,3,6,8,7]:
+		_tabs[i].show()
+		_tabs[i].text = ["工位","配方"][i] if i<2 and span<85 else TABS[i]
+		_at(_tabs[i],left,4,span,44,14)
+		left += span+gap
+	var top := _band.size.y + 6
+	_categories.position = Vector2(pad,top)
+	_categories.size = Vector2(100,h-top-60)
+	var start := pad + (109 if catalog else 0)
+	_scroll.position = Vector2(start,top)
+	_scroll.size = Vector2(w-pad-start,h-top-60)
+	_list.add_theme_constant_override("separation",7)
+	inner_width = _scroll.size.x-4
+	_at(_menu,pad,h-53,78,44,14)
+	_at(_next,w-pad-120,h-53,120,44,14)
+	_at(_purchase,_next.position.x-111,h-53,104,44,14)
+	var end := _purchase.position.x if catalog else _next.position.x
+	var nav := (208.0 if w<860 else 266.0) if catalog else 320.0
+	_scroll.dock_at(_sheet,Rect2(end-nav-7,h-55,nav,48))
+	_at(_description,pad+86,h-59,end-nav-pad-101,56,13 if w>=792 else 12)
+	_foot_hint.visible = not catalog and not _scroll.rail.visible
+
+
+func _filter_station(index: int) -> void:
+	_category = index
+	_restore_scroll = 0
+	_refresh_lists()
+
+
+func _offer(title: String, desc: String, price: String, action: String, enabled: bool,
+		badge: String, note: String, tex: Texture2D, buy: Callable) -> PanelContainer:
+	var holder := PanelContainer.new()
+	holder.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	holder.size_flags_horizontal = SIZE_EXPAND_FILL
+	var item := Ledger.catalog_item(title, badge if badge!="" else desc, price, tex)
+	holder.add_child(item)
+	item.custom_minimum_size.y = clampf(floorf((_scroll.size.y-16)/3),70,106)
+	var info := title+" · "+desc
+	if badge!="": info += "  "+badge
+	if note!="": info += "\n"+note.replace("要用它的","").replace("配方还没买","配方未购")
+	item.accessibility_description = info
+	var choose := _select_offer.bind(item, info, action, price, enabled, buy)
+	item.pressed.connect(choose)
+	_style_offer(item,false)
+	return holder
+
+
+func _style_offer(item: Button, active: bool) -> void:
+	Ledger.button(item,active,Ledger.Kind.DISH)
+	UIStyle.fit_button(item,14,item.custom_minimum_size.y,7)
+
+
+func _clear_offer() -> void:
+	_purchase.hide()
+	_description.hide()
+	_selected = null
+	_order = Callable()
+
+
+func _select_offer(item: Button, info: String, action: String, price: String, enabled: bool, buy: Callable) -> void:
+	if is_instance_valid(_selected):
+		_style_offer(_selected,false)
+	_selected = item
+	_style_offer(item,true)
+	_description.text = info
+	_description.show()
+	_order = buy if enabled else Callable()
+	_purchase.text = action+" "+price if enabled else (price if action.is_empty() else "余额不足")
+	_purchase.disabled = not enabled
+	_style_button(_purchase,enabled,14)
+	_purchase.show()
+
+
+func _buy_selected() -> void:
+	if _order.is_valid() and is_instance_valid(_selected) and _selected.is_visible_in_tree():
+		_order.call()
 
 
 func _tabs_geometry(y: float, pad: float, w: float) -> void:
@@ -194,6 +323,7 @@ func _tabs_geometry(y: float, pad: float, w: float) -> void:
 	var visible_tabs: Array = PAGES[_group] if grouped else [0, 1, 2, 4, 5, 3, 6, 8, 7]
 	for i in _tabs.size():
 		_tabs[i].visible = visible_tabs.has(i)
+		_tabs[i].text = ["工位", "配方"][i] if i < 2 and not grouped and w < 940 else TABS[i]
 	var gap := 5.0
 	var span := (w - pad * 2 - (visible_tabs.size() - 1) * gap - (0 if grouped else 21)) / visible_tabs.size()
 	var x := pad
@@ -205,13 +335,12 @@ func _tabs_geometry(y: float, pad: float, w: float) -> void:
 
 
 func _style_button(b: Button, on: bool, fs: int) -> void:
-	b.focus_mode = FOCUS_ALL
-	b.add_theme_stylebox_override("focus", UIStyle.focus_ring())
 	b.clip_text = true
-	if on:
-		UIStyle.paint_button(b, UIStyle.GOLD, UIStyle.ON_GOLD, fs, 11)
+	if _tabs.has(b) or _groups.has(b):
+		Ledger.tab(b,on)
 	else:
-		UIStyle.paint_button_row(b, fs, false)
+		Ledger.button(b,on)
+	b.add_theme_font_size_override("font_size",fs)
 	for key in ["normal", "pressed", "hover", "disabled"]:
 		b.get_theme_stylebox(key).set_content_margin_all(4)
 
@@ -265,11 +394,18 @@ func _show_tab(i: int) -> void:
 	if not _live and GameState.shop_tab != _tab:
 		GameState.shop_tab = _tab
 		SaveManager.save_game()
-	_tabs_geometry(_scroll.position.y - 50, _scroll.position.x, _sheet.size.x)
+	var w := _sheet.size.x
+	var pad := 13.0 if grouped or w < 940 else 22.0
+	_categories.visible = _wide and _tab == 0
+	_clear_offer()
+	if _wide:
+		_wide_layout(w,_sheet.size.y,pad)
+	else:
+		_tabs_geometry(_scroll.position.y - 50, pad, w)
 	for j in _groups.size():
 		_style_button(_groups[j], j == _group, ScreenFit.font(15))
 	for k in _tabs.size():
-		_style_button(_tabs[k], k == _tab, mini(18, ScreenFit.font(15 if grouped else 16)))
+		_style_button(_tabs[k], k == _tab, mini(18, ScreenFit.font(14 if _wide else (15 if grouped else 16))))
 	_refresh_lists()
 
 
@@ -311,7 +447,10 @@ func _refresh_lists() -> void:
 	_budget.add_theme_color_override("font_color", Color("ffaaa2") if free < 0 else Color("ffeab7"))
 	if not _live:
 		_foot_hint.text = "%s · %s" % [GameState.district.SITES[GameState.district.active].name, GameState.life.day_plan(_day).note]
-	_remember_focus()
+	if _restore_scroll < 0:
+		_remember_focus()
+	if _categories.visible:
+		_clear_offer()
 	var offset := _scroll.scroll_vertical if _restore_scroll < 0 else _restore_scroll
 	_restore_scroll = -1
 	_generation += 1
@@ -332,14 +471,30 @@ func _refresh_lists() -> void:
 
 
 func _fill_stations() -> void:
-	for group in ShopCatalog.STATION_GROUPS:
-		_list.add_child(_group_head(String(group[0]), (group[1] as Array).size()))
-		var row := _new_grid()
-		_list.add_child(row)
+	if _categories.visible:
+		_catalog_grid = _new_grid(4,7)
+		_catalog_grid.columns = clampi(int((inner_width + 7) / (204 + Settings.text_step * 16)),2,4)
+		_catalog_grid.add_theme_constant_override("v_separation", 7)
+		_list.add_child(_catalog_grid)
+		for i in _categories.get_child_count():
+			_style_button(_categories.get_child(i),i==_category,ScreenFit.font(14))
+	for i in ShopCatalog.STATION_GROUPS.size():
+		if _categories.visible and _category != 0 and _category != i+1:
+			continue
+		var group: Array = ShopCatalog.STATION_GROUPS[i]
+		var row := _catalog_grid if _categories.visible else _new_grid()
+		if not _categories.visible:
+			_list.add_child(_group_head(String(group[0]), (group[1] as Array).size()))
+			_list.add_child(row)
 		for raw in group[1]:
 			row.add_child(_station_card(StringName(String(raw))))
 			if raw == "Tray" and GameState.can_buy_tray():
 				var price := _p(ShopCatalog.station_price(&"Tray"))
+				if _categories.visible:
+					row.add_child(_offer("增购托盘","放在另一处，共用升级","¥%d" % price,"再买一只",
+						GameState.money>=price,"已有 %d/%d 只" % [GameState.tray_count,GameState.TRAY_MAX],"",
+						preload("res://assets/textures/st_tray.png"),_on_buy_station.bind(&"Tray")))
+					continue
 				var extra := _card("增购托盘", "放在另一处，共用升级", "¥%d" % price, "再买一只",
 					GameState.money >= price, "已有 %d/%d 只" % [GameState.tray_count, GameState.TRAY_MAX], "")
 				extra.find_child("Buy", true, false).pressed.connect(_on_buy_station.bind(&"Tray"))
@@ -366,7 +521,7 @@ func _station_note(name: StringName) -> String:
 ## 一行卡片用的小网格（每行最多 cols 张）。人手页只有四张卡，摆成两列大卡才不空
 func _new_grid(cols := COLS, sep := 10) -> GridContainer:
 	var g := GridContainer.new()
-	var target := 258 + Settings.text_step * 28
+	var target := 242 + Settings.text_step * 23
 	g.columns = clampi(floori((inner_width + sep) / float(target + sep)), 1, cols)
 	g.add_theme_constant_override("h_separation", sep)
 	g.add_theme_constant_override("v_separation", 12)
@@ -392,7 +547,7 @@ func _group_head(text: String, count := -1) -> Control:
 	l.add_theme_font_size_override("font_size", ScreenFit.font(16))
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.size_flags_horizontal = SIZE_EXPAND_FILL
-	l.add_theme_color_override("font_color", UIStyle.INK)
+	l.add_theme_color_override("font_color", Art.TEAL)
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(l)
@@ -457,6 +612,9 @@ func _station_card(name: StringName) -> PanelContainer:
 		tex = preload("res://core/snack_art.gd").icon(String(name))
 	if name == &"OnionBox":
 		tex = _crate_tex(&"onion_raw")
+	if _categories.visible:
+		var buy := _on_upgrade.bind(name) if owned else _on_buy_station.bind(name)
+		return _offer(title,desc,right,action,enabled,badge,note,tex,buy)
 	var card := _card(title, desc, right, action, enabled, badge, note,
 		"owned" if owned else "", tex, tint)
 	if action != "":
@@ -630,12 +788,7 @@ func _crate_card(it: ItemDef) -> PanelContainer:
 func _paper(owned: bool) -> PanelContainer:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = SIZE_EXPAND_FILL
-	var edge := (UIStyle.READY if owned else UIStyle.INK) if Settings.strong_contrast else (Color("a6c9a0") if owned else UIStyle.CARD_EDGE)
-	var mat := UIStyle.card(UIStyle.CARD, 13, edge, 2 if Settings.strong_contrast else 1, 10)
-	mat.shadow_color = Color(0.25, 0.16, 0.07, 0.12)
-	mat.shadow_size = 3
-	mat.shadow_offset = Vector2(0, 2)
-	card.add_theme_stylebox_override("panel", mat)
+	card.add_theme_stylebox_override("panel", Ledger.row_card(owned, 8))
 	return card
 
 
@@ -777,7 +930,21 @@ func _on_sell_crate(id: StringName) -> void:
 
 # ---------------------------------------------------------------- 人手分页
 
+func select_staff(index: int) -> void:
+	if staff_detail < 0:
+		_offsets[3] = _scroll.scroll_vertical
+	staff_detail = index
+	_restore_scroll = 0 if index >= 0 else int(_offsets.get(3, 0))
+	_marker = -1
+	_refresh_lists()
+
+
 func _fill_staff() -> void:
+	if staff_detail >= 0:
+		var detail := preload("res://ui/shop_planner.gd").new()
+		_list.add_child(detail)
+		detail.fill(self, 3)
+		return
 	var row := _new_grid(2, 12)
 	_list.add_child(row)
 	row.add_child(_hire_card())

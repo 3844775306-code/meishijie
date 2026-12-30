@@ -22,7 +22,7 @@ func open() -> void:
 	ScreenFit.release_inputs.emit()
 	_sheet.mount(self, Vector2(1092, clampf(GameState.day_menu().size() * 96 + 242, 422, 824)))
 	_top = _sheet.row(_sheet.body, 6)
-	_sheet.line(_top, "今日价目", 19, UIStyle.INK, false)
+	preload("res://ui/ledger_style.gd").heading(_sheet.line(_top, "今日价目", 19, UIStyle.INK, false))
 	_flow = _sheet.line(_top, "", 14, UIStyle.DIM)
 	_flow.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_market = _sheet.line(_sheet.body, "", 14, UIStyle.DIM)
@@ -60,7 +60,7 @@ func _toggle() -> void:
 		await get_tree().process_frame
 		await get_tree().process_frame
 		if ticket == _version:
-			_scroller.scroll_vertical = int(_scroller.get_v_scroll_bar().max_value)
+			_scroller.scroll_vertical = 0
 
 
 func _build() -> void:
@@ -87,14 +87,14 @@ func _build() -> void:
 			GameState.plan.reserve_feast = not hold
 			_accept_change(), hold, 15)
 		option.name = "ReserveFeast"
-		_sheet.line(_list, "预留后，普通时段客流按常规的 55%，普通来客最多同时两桌，不排候位。宴席按时到，明天恢复。", 14, UIStyle.DIM)
+		_sheet.line(_list, "预留后，普通时段客流按常规的 55%，普通来客最多同时两桌。宴席按时到，明天恢复。", 14, UIStyle.DIM)
 	var dishes := GameState.day_menu()
 	if dishes.is_empty():
 		_sheet.line(_list, "还没有上架的菜。先在今日菜单里选一道。", 15, UIStyle.DIM)
-	for it in dishes:
-		_dish_row(it)
 	if _expanded:
 		_sheet.line(_list, _market.text + "\n" + _notes, 15, UIStyle.INK)
+	for it in dishes:
+		_dish_row(it)
 	_version += 1
 	_restore.call_deferred(_version, offset, mark)
 
@@ -130,12 +130,19 @@ func _dish_row(it: ItemDef) -> void:
 	var price := GameState.sell_price(it)
 	_sheet.line(title, it.display_name + (" · 已停售" if stopped else ""), 16, UIStyle.DIM if stopped else UIStyle.INK)
 	var estimate := GameState.plan.estimate(it)
-	_sheet.line(title, "基准 ¥%d   毛利 ¥%.1f\n单人约 ¥%.0f/分" % [it.price, estimate.margin, estimate.rate], 13, UIStyle.DIM)
+	var rate := "基准 ¥%d   毛利 ¥%.1f" % [it.price, estimate.margin]
 	var m := GameState.price_mul(it.id)
+	var brief := _compact and not _expanded
+	if brief and not is_equal_approx(m, 1.0):
+		rate = "客流%+d%%  耐心%+d%%" % [roundi((GameState.price_weight(it.id) - 1) * 100), roundi((GameState.patience_mul(it.id) - 1) * 100)]
+	if not brief:
+		rate += "\n单人约 ¥%.0f/分" % estimate.rate
+	_sheet.line(title, rate, 13, UIStyle.DIM)
 	var narrow := _sheet.room.x < 470
-	var controls := _sheet.row(v if _compact else head, 7)
+	var inline_actions := _compact and _sheet.room.x >= 570
+	var controls := _sheet.row(v if _compact and not inline_actions else head, 7)
 	var adjust := _sheet.row(controls, 6)
-	if _compact and not narrow:
+	if _compact and not narrow and not inline_actions:
 		adjust.size_flags_horizontal = SIZE_EXPAND_FILL
 	var minus := _sheet.action(adjust, "−", _nudge.bind(it.id, -GameState.PRICE_STEP), false, 20)
 	minus.name = "Minus_" + String(it.id)
@@ -149,7 +156,7 @@ func _dish_row(it: ItemDef) -> void:
 	plus.name = "Plus_" + String(it.id)
 	plus.disabled = m >= GameState.PRICE_MAX - 0.0001
 	var effect := _sheet.line(title if _compact else head, _effect_text(it.id, m), 13, UIStyle.DIM)
-	effect.visible = not stopped
+	effect.visible = not stopped and not brief
 	var picks := _sheet.row(v if narrow else (controls if _compact else head), 9)
 	var pick := _sheet.action(picks, "★ 招牌" if star else "设招牌", func():
 		GameState.plan.toggle_star(it.id)

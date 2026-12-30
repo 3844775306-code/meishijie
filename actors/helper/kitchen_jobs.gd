@@ -92,7 +92,7 @@ func _emergency(worker) -> Dictionary:
 		var limit := GameState.burn_window(st.name, recipe)
 		if limit <= 0 or st.extra.protected(st):
 			continue
-		var until_ready: float = maxf(0, 1.0 - st.progress) * recipe.process_time
+		var until_ready: float = maxf(0, 1.0 - st.progress) * recipe.process_time / st._speed()
 		if not ready and (st.state != 1 or until_ready > minf(1.8, distance / worker.speed + 0.4)):
 			continue
 		var item := ready if ready else recipe.output_item
@@ -107,6 +107,7 @@ func _emergency(worker) -> Dictionary:
 			if dish and dish.price > 0 and (not item.needs_plate or GameState.plates_clean > 0):
 				var soon := INF
 				for guest in guests:
+					if guest.ticket.get("manual",false): continue
 					var window := _station(main.ZONE_NAMES[guest.zone])
 					if not window or (focus != "" and role == 3 and focus != String(window.name)):
 						continue
@@ -275,6 +276,7 @@ func _wash() -> Dictionary:
 
 func _serve() -> Dictionary:
 	for guest in guests:
+		if guest.ticket.get("manual",false): continue
 		var target := _station(main.ZONE_NAMES[guest.zone])
 		if not target or (focus != "" and focus != String(target.name)):
 			continue

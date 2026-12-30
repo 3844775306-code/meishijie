@@ -92,7 +92,14 @@ func _ready() -> void:
 func _mount_street() -> void:
 	if not is_inside_tree() or is_queued_for_deletion():
 		return
-	_build_street()
+	var main = get_parent()
+	if RunMode.challenge.trip in [2,5,11] and main.get("voyage"):
+		var layer := preload("res://systems/theme/voyage_view.gd").new()
+		layer.name = "VoyageView"
+		main.add_child(layer)
+		main.move_child(layer,main.get_node("StreetWings").get_index()+1)
+	else:
+		_build_street()
 	_build_light()
 
 
@@ -161,7 +168,10 @@ func label() -> String:
 
 ## 开局 / 换天之后调一次
 func refresh() -> void:
-	apply(chapter_of(GameState.day_index))
+	if RunMode.challenge.trip>=0:
+		apply(int(KitchenPlan.journeys[RunMode.challenge.trip].theme))
+	else:
+		apply(chapter_of(GameState.day_index))
 
 
 ## 截图用：把章节钉死，不看天数
@@ -172,7 +182,9 @@ func debug_chapter(n: int) -> void:
 ## 真正的换景：街景 + 地砖 + 柜台，三样一起换
 func apply(n: int) -> void:
 	chapter = clampi(n, 1, CHAPTERS.size())
-	var cfg: Dictionary = CHAPTERS[chapter - 1]
+	RunMode.album.ensure()
+	var skin := clampi(int(RunMode.album.data.floor),0,4)
+	var cfg: Dictionary = CHAPTERS[chapter-1 if skin==0 else [0,0,5,2,6][skin]]
 
 	if _floor:
 		var ft := _tex(cfg["floor"])

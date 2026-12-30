@@ -1,4 +1,5 @@
 extends Control
+const Art := preload("res://ui/journey_style.gd")
 ## 与厨房分开的纸票和营业台。所有坐标以可见像素或更大的桌面设计单位表示。
 const TicketView := preload("res://ui/ticket_view.gd")
 const Target := preload("res://ui/hud_target.gd")
@@ -25,8 +26,10 @@ func setup(game) -> void:
 	hud = main.hud
 	mouse_filter = MOUSE_FILTER_IGNORE
 	_btn(recipes, "Recipes")
-	recipes.flat = true
-	recipes.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	Art.skin(recipes,Art.HONEY)
+	recipes.icon = Art.mark(Art.BOOK)
+	recipes.expand_icon = true
+	recipes.add_theme_constant_override("icon_max_width",30)
 	recipes.text = "菜谱"
 	recipes.pressed.connect(_open_book)
 	_btn(step, "Lesson")
@@ -57,7 +60,7 @@ func _btn(b: Button, node_name: String) -> void:
 	b.clip_text = true
 	b.focus_mode = FOCUS_ALL
 	b.mouse_filter = MOUSE_FILTER_STOP
-	UIStyle.paint_button_row(b, 14, false)
+	Art.skin(b,Art.HONEY)
 	for state in ["normal", "pressed", "hover", "disabled"]:
 		var style := b.get_theme_stylebox(state)
 		style.content_margin_top = 0
@@ -70,10 +73,8 @@ func _btn(b: Button, node_name: String) -> void:
 
 
 func _pill_tone(l: Label) -> void:
-	var sb := UIStyle.card(UIStyle.CARD, 13, UIStyle.CARD_EDGE, 1, 0)
-	sb.shadow_color = UIStyle.SHADOW
-	sb.shadow_size = 6
-	sb.shadow_offset = Vector2(0, 2)
+	var sb := Art.tile(Art.PAPER)
+	sb.set_content_margin_all(0)
 	sb.content_margin_left = 10
 	sb.content_margin_right = 10
 	l.add_theme_stylebox_override("normal", sb)
@@ -85,6 +86,7 @@ func _mount_bar() -> void:
 	_frame.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(_frame)
 	_top = hud.get_node("Root/TopBar")
+	_top.texture = null
 	_assets = _top.get_node("PillLeft")
 	_clock = _top.get_node("PillMid")
 	for node in [_top, hud.hand_card, hud.special_panel, updates, alerts, step]:
@@ -106,7 +108,8 @@ func _mount_bar() -> void:
 	_pill_tone(updates)
 	updates.add_theme_color_override("font_color", UIStyle.INK)
 	_pill_tone(alerts)
-	alerts.add_theme_color_override("font_color", UIStyle.READY)
+	alerts.add_theme_stylebox_override("normal",Art.tile(Art.JADE))
+	alerts.add_theme_color_override("font_color",Art.CREAM)
 
 
 func _add_action(b: Button) -> void:
@@ -122,6 +125,7 @@ func _add_action(b: Button) -> void:
 func _prepare_action(b: Button) -> void:
 	b.reparent(_frame, false)
 	b.set_script(Target)
+	Art.skin(b,Art.RED if b==hud.btn_shop else Art.HONEY)
 	b.clip_text = true
 	b.focus_mode = FOCUS_ALL
 	b.add_theme_stylebox_override("focus", UIStyle.focus_ring())
@@ -171,8 +175,9 @@ func layout() -> void:
 	var recipe_w := maxf(tap, left * 0.33)
 	var inset := minf(18, left * 0.045)
 	_box(hud.money_label, Rect2(inset, 0, money_w - inset, assets_h), PRESET_TOP_LEFT, clampi(int(left / 14), 14, 28))
-	_box(recipes, Rect2(money_w, 0, recipe_w, assets_h), PRESET_TOP_LEFT, fs)
-	_target(recipes, tap, 8 if tap > assets_h else 0)
+	recipes.icon = Art.mark(Art.BOOK) if recipe_w>=fs*2+52 else null
+	_box(recipes, Rect2(money_w, 4, recipe_w, assets_h-8), PRESET_TOP_LEFT, fs)
+	_target(recipes, tap, 12 if tap > assets_h-8 else 0)
 	_box(hud.rating_label, Rect2(money_w + recipe_w + 4, 0, left - money_w - recipe_w - 8, assets_h), PRESET_TOP_LEFT, fs)
 	_box(_clock, Rect2(mid_x, 6, mid, 78), PRESET_CENTER_TOP)
 	_box(hud.time_bar, Rect2(16, 12, mid - 32, 10))

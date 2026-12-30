@@ -168,12 +168,38 @@ static func for_chapter(n: int) -> StringName:
 	return CHAPTER_PLANS[clampi(n, 1, CHAPTER_PLANS.size()) - 1]
 
 
+static var journeys: Array = JSON.parse_string(FileAccess.get_file_as_string("res://core/voyages.json"))
+static var special := {}
+static var closed := {}
+static var terrain := {}
+
+static func voyage(index: int) -> StringName:
+	if index<0 or index>=journeys.size(): return &""
+	var key := StringName("trip%d"%index)
+	if special.has(key): return key
+	var spec: Dictionary = journeys[index]
+	var positions := {"C":"CuttingBoard","T":"Toaster","W":"Wok","R":"RiceCooker","A":"Tray","B":"Tray2"}
+	var layout := {"name":spec.title,"desc":spec.hint,"cells":[],"slots":PLANS[&"straight"].slots.duplicate()}
+	terrain[key] = {}
+	for y in 7:
+		for x in 18:
+			var tile: String = spec.grid[y][x]
+			if tile==".": continue
+			var cell := Vector2i(x+1,y+7)
+			terrain[key][cell] = tile
+			if tile=="#" or positions.has(tile):
+				layout.cells.append(cell)
+			if positions.has(tile):
+				layout.slots[positions[tile]] = cell
+	special[key] = layout
+	return key
+
 static func has_plan(id: StringName) -> bool:
-	return PLANS.has(id)
+	return PLANS.has(id) or special.has(id)
 
 
 static func plan(id: StringName) -> Dictionary:
-	return PLANS.get(id, PLANS[&"straight"])
+	return special.get(id,PLANS.get(id, PLANS[&"straight"]))
 
 
 static func plan_name(id: StringName) -> String:
@@ -235,6 +261,8 @@ static func walkable(cell: Vector2i, id: StringName, split := false, gate_open :
 	if cell.x < 1 or cell.x >= COLS - 1 or cell.y <= TOP_ROW or cell.y >= BOTTOM_ROW:
 		return false
 	if split and cell.x == DIVIDER and not (gate_open and cell.y == PORTAL_ROW):
+		return false
+	if terrain.has(id) and (terrain[id].get(cell)=="~" or closed.has(cell)):
 		return false
 	return not is_counter(cell, id)
 

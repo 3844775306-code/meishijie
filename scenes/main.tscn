@@ -359,14 +359,14 @@ mode = 6
 art = ExtResource("90_art_tray")
 
 [node name="DeliveryZone" parent="Stations" instance=ExtResource("3_station")]
-position = Vector2(864, 416)
+position = Vector2(736, 416)
 label_text = "出餐口"
 show_name = false
 mode = 2
 art = ExtResource("30_art_delivery")
 
 [node name="DeliveryZone2" parent="Stations" instance=ExtResource("3_station")]
-position = Vector2(1088, 416)
+position = Vector2(1120, 416)
 label_text = "出餐口"
 show_name = false
 visible = false
@@ -374,7 +374,7 @@ mode = 2
 art = ExtResource("30_art_delivery")
 
 [node name="DeliveryZone3" parent="Stations" instance=ExtResource("3_station")]
-position = Vector2(544, 416)
+position = Vector2(352, 416)
 label_text = "出餐口"
 show_name = false
 visible = false

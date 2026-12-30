@@ -1,0 +1,22 @@
+<svg width="200" height="200" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<defs>
+<linearGradient id="wood" x2="0" y2="1"><stop stop-color="#a25b28"/><stop offset=".25" stop-color="#743819"/><stop offset=".65" stop-color="#57220f"/><stop offset="1" stop-color="#421b0d"/></linearGradient>
+<linearGradient id="brass" x2=".2" y2="1"><stop stop-color="#fff9c8"/><stop offset=".3" stop-color="#ffe394"/><stop offset=".76" stop-color="#c17b26"/><stop offset="1" stop-color="#843512"/></linearGradient>
+<linearGradient id="paper" x2="0" y2="1"><stop stop-color="#d89344"/><stop offset=".1" stop-color="#ffe4ab"/><stop offset=".28" stop-color="#fff3d5"/><stop offset=".7" stop-color="#ffedc6"/><stop offset=".9" stop-color="#f9d190"/><stop offset="1" stop-color="#c0833d"/></linearGradient>
+<linearGradient id="shade"><stop stop-color="#873907" stop-opacity=".28"/><stop offset=".17" stop-color="#fff3d8" stop-opacity="0"/><stop offset=".83" stop-color="#fff3d8" stop-opacity="0"/><stop offset="1" stop-color="#873907" stop-opacity=".28"/></linearGradient>
+<g id="corner">
+<path d="M11 58V25Q11 11 25 11H58" stroke="#f9ce7b" fill="none" stroke-width="2"/>
+<circle cx="14" cy="14" r="6" stroke="#632b15" stroke-width="1.5" fill="url(#brass)"/>
+<circle cx="12.5" cy="12.5" r="1.6" fill="#fff6cd"/>
+<path d="M20 46V25H32V34H27V29M35 20H46M25 20H31M20 49V57" stroke="#ad6429" opacity=".62" stroke-width="1.5" fill="none"/></g>
+</defs>
+<rect x="1" y="2" width="198" height="197" rx="21" fill="url(#wood)" stroke="#461c09" stroke-width="2"/>
+<rect x="4" y="4" width="192" height="188" rx="17" stroke="url(#brass)" fill="none" stroke-width="3"/>
+<rect x="9" y="9" width="182" height="178" rx="13" stroke="#d39349" fill="url(#paper)" stroke-width="2"/>
+<rect x="9" y="9" width="182" height="178" rx="13" fill="url(#shade)"/>
+<rect x="15" y="15" width="170" height="166" rx="11" fill="none" stroke="#ba742c" opacity=".62"/>
+<use xlink:href="#corner"/>
+<use xlink:href="#corner" transform="translate(200 0)scale(-1 1)"/>
+<use xlink:href="#corner" transform="translate(0 196)scale(1 -1)"/>
+<use xlink:href="#corner" transform="translate(200 196)scale(-1 -1)"/>
+</svg>

@@ -69,10 +69,7 @@ func _build_ui() -> void:
 	_card.size = Vector2(CARD_WIDTH, COLLAPSED_H)
 	_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	_card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	var sb := UIStyle.card(UIStyle.CARD, 16, UIStyle.CARD_EDGE, 1, 14)
-	sb.shadow_color = UIStyle.SHADOW
-	sb.shadow_size = 16
-	sb.shadow_offset = Vector2(0, 5)
+	var sb := preload("res://ui/ledger_style.gd").sheet(14)
 	_card.add_theme_stylebox_override("panel", sb)
 	_card.gui_input.connect(_on_card_input)
 	add_child(_card)

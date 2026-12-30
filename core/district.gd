@@ -358,7 +358,7 @@ func settle(fraction: float, quality := -1, personal := FULL_SUPPORT_ORDERS) -> 
 		return reports
 	last_day = day
 	if quality < 0:
-		quality = GameState.service_score(GameState.orders_done, GameState.orders_lost, GameState.wait_total / maxi(1, GameState.orders_done), 0)
+		quality = GameState.service_score(GameState.orders_done, GameState.orders_lost, GameState.wait_total / maxi(1, GameState.orders_done))
 	support = customer_support(GameState.orders_done, quality, personal)
 	reports.clear()
 	# 同菜分流按开店时库存判断。先统一计算，避免排在前面的店清空库存后改变后店需求。

@@ -1,4 +1,5 @@
 extends VBoxContainer
+const Ledger := preload("res://ui/ledger_style.gd")
 ## 打烊准备、街坊日历、复盘使用同一套可滚动行。营业中可以看，计划按开张时锁定。
 var shop
 var plan = GameState.plan
@@ -26,12 +27,13 @@ func _title(text: String) -> void:
 	var head := UIStyle.section(text, ScreenFit.font(17))
 	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	head.size_flags_horizontal = SIZE_EXPAND_FILL
+	Ledger.status(head)
 	add_child(head)
 
 
 func _row(tinted := false, parent: Control = self) -> Container:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UIStyle.card(Color("ffefd1") if tinted else UIStyle.CARD, 12, UIStyle.CARD_EDGE, 1, 10))
+	panel.add_theme_stylebox_override("panel", Ledger.row_card(tinted,10))
 	panel.size_flags_horizontal = SIZE_EXPAND_FILL
 	parent.add_child(panel)
 	var h: Container
@@ -73,14 +75,14 @@ func _icon(h: Control, it: ItemDef) -> void:
 	h.add_child(box)
 
 
-func _button(row: Control, caption: String, action: Callable, on := false, enabled := true, width := 105, during := false) -> Button:
+func _button(row: Control, caption: String, action: Callable, on := false, enabled := true, width := 105, during := false, persist := true) -> Button:
 	var b := Button.new()
 	b.text = caption
 	b.focus_mode = FOCUS_ALL
 	b.custom_minimum_size = Vector2(width, 44)
 	b.disabled = not enabled or (live and not during)
-	UIStyle.paint_button(b, UIStyle.GOLD if on else UIStyle.BG_SOFT, UIStyle.ON_GOLD, ScreenFit.font(16), 10)
-	b.add_theme_stylebox_override("focus", UIStyle.focus_ring())
+	Ledger.button(b,on)
+	b.add_theme_font_size_override("font_size",ScreenFit.font(16))
 	if row is HFlowContainer or row is GridContainer:
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		b.custom_minimum_size.x = minf(shop.inner_width - 28, maxf(width, b.get_theme_font("font").get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, ScreenFit.font(16)).x + 18))
@@ -91,6 +93,8 @@ func _button(row: Control, caption: String, action: Callable, on := false, enabl
 		var current_shop = shop
 		action.call()
 		Sfx.play(&"ui", -16.0)
+		if not persist:
+			return
 		SaveManager.save_game()
 		current_shop.call_deferred("_refresh_lists"))
 	row.add_child(b)
@@ -303,12 +307,37 @@ func _report() -> void:
 
 func _staff() -> void:
 	var crew := GameState.crew
-	_title("员工排班  ·  可同时在岗，按营业秒数扣费，剩余工时顺延。每完成十次任务提速 10%，最高 5 级。")
+	var selected: int = shop.staff_detail
+	if selected >= 0:
+		var nav := _row()
+		_button(nav, "返回人手", shop.select_staff.bind(-1), false, true, 110, true, false)
+		_button(nav, "上一位", shop.select_staff.bind(posmod(selected - 1, crew.NAMES.size())), false, true, 96, true, false)
+		_button(nav, "下一位", shop.select_staff.bind((selected + 1) % crew.NAMES.size()), false, true, 96, true, false)
+	else:
+		_title("员工排班  ·  点击岗位查看职责、换工位或加时")
+	var cards: GridContainer
+	if selected < 0:
+		cards = shop._new_grid(3)
+		add_child(cards)
 	for i in crew.NAMES.size():
 		var seat: Dictionary = crew.team[i]
+		if selected < 0:
+			var pick := Button.new()
+			pick.name = "Staff%d" % i
+			pick.text = "%s  Lv%d   ›\n剩 %d 秒 · 完成 %d 次" % [crew.NAMES[i], crew.level(i), ceili(crew.left(i)), seat.xp]
+			Ledger.button(pick, crew.left(i) > 0, Ledger.Kind.DISH)
+			pick.add_theme_font_size_override("font_size", ScreenFit.font(15))
+			pick.custom_minimum_size.y = 78
+			pick.size_flags_horizontal = SIZE_EXPAND_FILL
+			pick.pressed.connect(shop.select_staff.bind(i))
+			cards.add_child(pick)
+			continue
+		if i != selected:
+			continue
 		var h := _row(crew.left(i) > 0)
 		_word(h, "%s　Lv%d\n剩 %d 秒 · %d 次" % [crew.NAMES[i], crew.level(i), ceili(crew.left(i)), seat.xp], 156)
 		_word(h, crew.NOTES[i])
+		h = _row()
 		_button(h, crew.RULES[i][int(seat.rule)], func(): seat.rule = (int(seat.rule) + 1) % crew.RULES[i].size(), false, true, 112, true)
 		if crew.labels(i).size() > 1:
 			_button(h, crew.target_name(i), func(): crew.rotate(i), seat.station != "", true, 116, true)
@@ -318,10 +347,13 @@ func _staff() -> void:
 			_button(h, "+%d 秒 ¥%d" % [seconds, cost], func():
 				if crew.hire(i, seconds):
 					shop.main.refresh_helper(), false, allow, 143, true)
+	if selected >= 0:
+		_word(_row(), "多名员工可同时在岗，按营业秒数扣费，剩余工时顺延。每完成十次任务提速 10%，最高 5 级。")
+		return
 	var dispatch := _row()
 	var manager: Dictionary = crew.team[4]
 	_button(dispatch, "店长调度" if manager.dispatch else "各自排班", func(): manager.dispatch = not manager.dispatch, manager.dispatch, true, 124, true)
-	_word(dispatch, "店长在岗时，排队达到 3 单或有人耐心低于 35%，团队优先赶急单，暂停多备料。只剩两只净盘时立即洗。")
+	_word(dispatch, "店长在岗时，待做达到 3 单或有人耐心低于 35%，团队优先赶急单，暂停多备料。只剩两只净盘时立即洗。")
 	_word(_row(), "点岗位旁的按钮切换做事方式或指定工位。店长按市价自动买整箱，预留租税和代班工钱，选「只修不买」可停止自动采购。")
 
 

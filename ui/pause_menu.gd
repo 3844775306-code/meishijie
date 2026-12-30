@@ -1,4 +1,5 @@
 extends Control
+const Ledger := preload("res://ui/ledger_style.gd")
 ## 房主暂停会同步到客机。客机打开本地菜单时，营业照常进行。
 const MENU_SCENE := "res://scenes/main_menu.tscn"
 const SettingsPanel := preload("res://ui/settings_panel.gd")
@@ -24,7 +25,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	hide()
 	var dim := ColorRect.new()
-	dim.color = Color(0.09, 0.06, 0.04, 0.62)
+	dim.color = Ledger.DIM
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 	var box := _panel(_card)
@@ -39,9 +40,11 @@ func _ready() -> void:
 	if not Net.is_client():
 		if RunMode.is_career():
 			_button(_grid, "商店" if GameState.preparing else "商店 · 加价 20%", _open_shop).name = "Shop"
-		var old_save: bool = game != null and not game.morning.get("snap", {}).is_empty()
-		_button(_grid, "回到旧档续玩起点" if old_save else "重开这一天", _restart_day)
-		_button(_grid, "提前打烊…", confirm_close).name = "CloseEarly"
+		if RunMode.is_career():
+			var old_save: bool = game != null and not game.morning.get("snap", {}).is_empty()
+			_button(_grid, "回到旧档续玩起点" if old_save else "重开这一天", _restart_day)
+			if game and not game.service_plan:
+				_button(_grid, "提前打烊…", confirm_close).name = "CloseEarly"
 	_button(_grid, "离开房间" if Net.is_client() else "收摊回主菜单", _to_menu)
 	_foot = _caption(box, "", 14, UIStyle.DIM)
 	var check := _panel(_verify)
@@ -57,10 +60,7 @@ func _ready() -> void:
 
 
 func _panel(node: PanelContainer) -> VBoxContainer:
-	var paper := UIStyle.card(UIStyle.CARD, 22, UIStyle.CARD_EDGE, 2, 20)
-	paper.shadow_size = 20
-	paper.shadow_color = UIStyle.SHADOW
-	node.add_theme_stylebox_override("panel", paper)
+	Ledger.board(node,20)
 	add_child(node)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
@@ -75,6 +75,7 @@ func _caption(parent: Node, caption: String, size_px: int, color: Color) -> Labe
 	l.add_theme_font_size_override("font_size", size_px)
 	l.add_theme_color_override("font_color", color)
 	parent.add_child(l)
+	if size_px==24: Ledger.heading(l)
 	return l
 
 
@@ -83,11 +84,8 @@ func _button(box: Container, caption: String, cb: Callable, primary := false) ->
 	b.text = caption
 	b.custom_minimum_size = Vector2(0, 48)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if primary:
-		UIStyle.paint_button(b, UIStyle.GOLD, UIStyle.ON_GOLD, 18)
-	else:
-		UIStyle.paint_button_ghost(b, 17)
-	b.add_theme_stylebox_override("focus", UIStyle.focus_ring())
+	Ledger.button(b,primary)
+	b.add_theme_font_size_override("font_size",18 if primary else 17)
 	b.pressed.connect(func():
 		Sfx.play(&"ui", -10, 1.05)
 		cb.call())
@@ -184,6 +182,9 @@ func _open_settings() -> void:
 
 
 func confirm_close() -> void:
+	if RunMode.challenge.paced_shift:
+		EventBus.toast.emit("交齐全部订单后自动收摊")
+		return
 	if GameState.preparing:
 		return
 	var game = _game()

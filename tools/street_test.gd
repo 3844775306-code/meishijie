@@ -53,13 +53,14 @@ func _expect(ok: bool, info: String) -> void:
 		printerr("[FAIL] ", info)
 
 
-func _boot(day: int, all_open := true) -> void:
+func _boot(day: int, all_open := true, legacy := false) -> void:
 	GameState.reset_run()
 	GameState.day_index = day
 	GameState.seen_tutorial = true
 	if all_open:
 		GameState.grant_all()
 	GameState.money = 10000
+	if legacy: GameState.snap = {"t":120.0}
 	_enter()
 
 
@@ -183,7 +184,7 @@ func _case_basics() -> void:
 
 
 func _case_accounts() -> void:
-	_boot(13)
+	_boot(13,true,true)  # 旧档中已有一次跑单
 	GameState.ledger.next_day(GameState.money)
 	var before := GameState.money
 	var crate := GameState.crate_price_today(&"potato")
@@ -237,8 +238,34 @@ func _case_accounts() -> void:
 	_expect(GameState.ledger.balance == GameState.money and GameState.ledger.today.capital == 0, "正确进入新账期")
 
 
+func _case_windows() -> void:
+	_boot(1)
+	main.set_process(false)
+	for day in [1, 13, 31]:
+		GameState.day_index = day
+		main._apply_windows()
+		for c in orders.customers:
+			c.queue_free()
+		orders.customers.clear()
+		for i in 11:
+			orders.admit()
+		var expected := 10
+		_expect(orders.customers.size() == expected and not orders.can_spawn(), "满员直接离开 %d" % day)
+		for z in orders.active_zones():
+			_expect(absi(orders._count_in(z) * orders.zones_open() - expected) < orders.zones_open(), "均分到最空的窗口")
+			_expect(_station(main.ZONE_NAMES[z]).global_position.x == orders.ZONE_X[z], "客人对准窗口")
+		for a in orders.customers:
+			for b in orders.customers:
+				if a != b:
+					_expect(absf(a.position.x - b.position.x) >= 128 and a.position.x >= 64 and a.position.x <= 1216, "含缩放的需求面板不重叠")
+	orders.closed_zone = 0
+	orders.customers.pop_back().queue_free()
+	orders.admit()
+	_expect(orders.customers.back().zone != 0, "检修窗口停止接客")
+
+
 func _case_closing() -> void:
-	_boot(11)
+	_boot(11,true,true)  # 旧档断点保留婉拒和旧结账规则
 	main.set_process(false)
 	main.running = true
 	main.actions.drop_carried_back()
@@ -254,8 +281,10 @@ func _case_closing() -> void:
 		_expect(orders._pick_order_list({"kind": 1})[0] == fries, "不让两张汉堡占满窗口")
 	orders.restore_customer(fries, 1, 40, 9, 1)
 	orders.customers.back().set_ticket({"id": 202, "kind": 1})
-	orders.advance_line(1, true)
-	_expect(orders.line.size() == 1 and orders.customers.size() == 2, "只在街道候位，不占工位")
+	orders.admit()
+	var third = orders.customers.back()
+	third._process(0.1)
+	_expect(orders.customers.size() == 3 and third.zone == 1 and third.patience < third.patience_max, "选窗后立刻倒计时")
 	var receipt = main.hud.desk.receipt
 	receipt.open(201)
 	_expect(receipt._recommend.visible, "无套餐和预订时可推荐现有原料能做的菜")
@@ -268,15 +297,15 @@ func _case_closing() -> void:
 	receipt._turn_away()
 	receipt.choose(202)
 	receipt._turn_away()
-	_expect(orders.customers.size() == 2, "确认只对当前票生效")
+	_expect(orders.customers.size() == 3, "确认只对当前票生效")
 	receipt._turn_away()
 	_expect(orders.declined == 1 and GameState.orders_lost == 1 and not orders.decline(null), "婉拒只扣一次")
-	orders.advance_line(0.1, false)
-	_expect(orders.customers.size() == 2 and orders.line.is_empty(), "候位者补入空位")
+	orders.restore_service(orders.pack_service().merged({"line": [10, 12]}))
+	_expect(orders.customers.size() == 2 and not orders.pack_service().has("line"), "旧档忽略候位，无人补入")
 	main.time_left = 10.1
 	main._spawn_cooldown = 0
 	main._process(0.2)
-	_expect(orders.line.is_empty() and orders.customers.size() == 2, "停单后不再生成客人")
+	_expect(orders.customers.size() == 2, "停单后不再生成客人")
 	main._advance_clock(11.9)
 	_expect(main.running and is_equal_approx(main.grace_left, 18), "打烊有二十秒补餐")
 	var snap: Dictionary = JSON.parse_string(JSON.stringify(main._build_snapshot()))
@@ -539,7 +568,7 @@ func _case_rescue() -> void:
 	orders.restore_customer(_item(&"tomato_egg_plated"), 0, 60, 1, 1)
 	wok.feed(_item(&"tomato"))
 	wok.feed(_item(&"egg"))
-	wok._process(1.7)
+	wok._process(wok.active.process_time/wok._speed()-0.3)  # 距实际出锅还差 0.3 秒
 	waiter.position = wok.position + Vector2(0, -64)
 	waiter._plan()
 	_expect(waiter.task.get("priority", false) and waiter.task.get("action") == "serve", "服务员提前守锅")
@@ -775,6 +804,7 @@ func _case_district() -> void:
 
 func _case_feast() -> void:
 	_boot(48)
+	main.service_count = 6  # 聚焦三位街坊、两桌预约和同口散单
 	main.running = true
 	_expect(GameState.journey.feast(48) and GameState.life.day_plan(48).note.contains("街坊宴"), "终章预告")
 	for i in 3:
@@ -1152,6 +1182,14 @@ func _settle() -> void:
 
 func _fits(scroll: ScrollContainer, label: String) -> void:
 	var box: Control = scroll.get_child(0)
+	_expect(not scroll.get_v_scroll_bar().visible, "不显示系统滚动条 " + label)
+	if scroll.has_method("turn") and scroll.rail.visible:
+		var last: int = scroll.stops.back()
+		_expect(absi(last - roundi(scroll.get_v_scroll_bar().max_value - scroll.get_v_scroll_bar().page)) < 2, "末页可达 " + label)
+		_expect(ScreenFit.safe.grow(1).encloses(_box(scroll.rail)), "翻页条在安全区 " + label)
+		if not scroll.dock.has_area():
+			_expect(_box(scroll).grow(1).encloses(_box(scroll.rail)), "翻页条在面板内 " + label)
+		_expect(scroll.rail.size.x <= scroll.size.x + 1 and scroll.previous.size.y >= 43 and scroll.following.size.y >= 43, "翻页热区 " + label)
 	var limit := scroll.size.x
 	if scroll.get_v_scroll_bar().visible:
 		limit -= scroll.get_v_scroll_bar().size.x
@@ -1175,6 +1213,12 @@ func _case_shop() -> void:
 		_expect(shop._tab == index and shop._list.get_child_count() > 0, "显示 " + shop.TABS[index])
 		_fits(shop._scroll, shop.TABS[index])
 		if index == 3:
+			var staff: Button = shop._list.find_child("Staff0", true, false)
+			staff.pressed.emit()
+			await _settle()
+			await _choose(shop._list, "下一位")
+			_expect(shop.staff_detail == 1, "切换岗位详情")
+			await _choose(shop._list, "返回人手")
 			await _choose(shop._list, "店长调度")
 			_expect(not GameState.crew.team[4].dispatch, "可关店长调度")
 		elif index == 4:
@@ -1486,6 +1530,7 @@ func _case_restart() -> void:
 	_expect(GameState.day_revenue == 0 and GameState.stock_of(&"potato") == GameState.START_STOCK and main.orders.customers.is_empty(), "库存、队列和营业额一起归位")
 	_expect(GameState.crew.left(3) > 119 and GameState.plan.skill(&"fries") == 0 and is_equal_approx(GameState.price_mul(&"fries"), 1.1), "保留开门前定价，恢复工时与熟练度")
 	GameState.add_money(100)
+	GameState.orders_done = main.service_count
 	main._end_day()
 	var after := GameState.money
 	main._end_day()
@@ -1679,6 +1724,13 @@ func _case_sound() -> void:
 func _case_controls() -> void:
 	_boot(1, false)
 	main.running = true
+	main.pause_menu.confirm_close()
+	_expect(RunMode.challenge.paced_shift and not main.pause_menu._verify.visible and main.running, "按波次营业时不能提前打烊")
+	main.queue_free()
+	await get_tree().process_frame
+	# 旧存档仍保留手动打烊确认。
+	_boot(1, false, true)
+	main.running = true
 	var pause = main.pause_menu
 	main.hud._refresh_live_ui()
 	main.hud.btn_close.pressed.emit()
@@ -1792,8 +1844,8 @@ func _case_layout() -> void:
 	var desk = hud.desk
 	var receipt = desk.receipt
 	Settings.preference(&"force_stick", true)
-	for i in 4:
-		orders.restore_customer([_item(&"fries"), _item(&"fries"), _item(&"cola"), _item(&"milk_tea")], i, 45, 0, [1, 0, 2, 1][i])
+	for i in 10:
+		orders.restore_customer([_item(&"fries"), _item(&"fries"), _item(&"cola"), _item(&"milk_tea")], i, 45, 0, [1, 0, 2][i % 3])
 		orders.customers.back().set_ticket({"id": 44006 + i, "parts": {"0": 2, "1": 1}, "label": "小满",
 			"flavors": {"milk_tea": {"糖": ["半糖"], "冰": ["少冰"], "配料": ["珍珠"]}}})
 	var guest = orders.customers[0]
@@ -1863,7 +1915,14 @@ func _case_layout() -> void:
 		receipt.open(44006)
 		await _settle()
 		guest.restore_deal(keep_deals, keep_mul)
-		_targets([receipt._back, receipt._deal, receipt._slots.get_child(0)], "票面 " + name)
+		_targets([receipt._back, receipt._deal, receipt._slots.get_child(0), receipt._slots.get_child(9)], "票面 " + name)
+		receipt._slots.get_child(9).pressed.emit()
+		_expect(receipt.selected == 44015, "第十张票可选 " + name)
+		receipt.choose(44006)
+		for a in orders.customers:
+			for b in orders.customers:
+				if a != b:
+					_expect(not _box(a.bubble).intersects(_box(b.bubble)), "多菜气泡不重叠 " + name)
 		_expect(ScreenFit.safe.grow(1).encloses(_box(receipt._paper)), "纸票完整 " + name)
 		receipt.close()
 	for view in [Vector2(568, 320), Vector2(960, 720), Vector2(2560, 1440), Vector2(3440, 1440), Vector2(2400, 1080), Vector2(667, 375), Vector2(390, 844)]:
@@ -1939,6 +1998,22 @@ func _case_layout() -> void:
 	ScreenFit.refresh()
 
 
+## 仅投递到当前无头测试里的控件，坐标包含屏幕缩放与安全区。
+func _swipe_pages(view, delta: Vector2) -> void:
+	var xf: Transform2D = view.get_global_transform_with_canvas()
+	var point: Vector2 = view.size * 0.5
+	var down := InputEventScreenTouch.new()
+	down.position = xf * point
+	down.pressed = true
+	view._input(down)
+	var drag := InputEventScreenDrag.new()
+	drag.position = xf * (point + delta)
+	view._input(drag)
+	var up := InputEventScreenTouch.new()
+	up.position = drag.position
+	view._input(up)
+
+
 func _case_buying() -> void:
 	_boot(48)
 	main._build_shop({}, false, 2)
@@ -1954,12 +2029,43 @@ func _case_buying() -> void:
 			await _settle()
 			var caption := "%s 商店%s" % [SCREENS[index], shop.TABS[tab]]
 			_fits(shop._scroll, caption)
+			if index == 4 and tab == 0:
+				var cash := GameState.money
+				GameState.owned_stations.erase("Grill")
+				await _choose(shop._categories, "机器")
+				var grid: GridContainer = shop._catalog_grid
+				_expect(grid.columns == 3 and _box(shop._scroll).grow(1).encloses(_box(grid.get_child(8))), "横屏首屏完整显示九张工位卡")
+				var grill: Button = grid.get_child(2).get_child(0)
+				_expect(grill.accessibility_name.begins_with("煎台"), "工位名称可读")
+				grill.pressed.emit()
+				await _settle()
+				_expect(GameState.money == cash and shop._purchase.visible and not shop._purchase.disabled, "选中工位只预览，不扣款")
+				_targets([shop._menu,shop._purchase,shop._next,shop._scroll.previous,shop._scroll.following], "工位选购")
+				await _choose(shop, "买下")
+				_expect(GameState.owns_station("Grill") and GameState.money == cash-ShopCatalog.station_price(&"Grill") and not shop._purchase.visible, "确认购买只扣一次并刷新选择")
 			var taps := [shop._menu, shop._next]
+			if shop._categories.visible:
+				taps.append_array(shop._categories.get_children())
 			for b in shop._tabs + shop._groups:
 				if b.visible:
 					taps.append(b)
 			_targets(taps, caption)
 			_expect(shop._scroll.size.y >= 96, "能看到一整行 " + caption)
+	shop._scroll.scroll_vertical = 0
+	var catalog = shop._scroll
+	_expect(catalog.stops.size() > 1 and catalog.rail.visible, "小屏商店翻页入口")
+	catalog.following.pressed.emit()
+	_expect(catalog.scroll_vertical == catalog.stops[1], "点按切下一页")
+	catalog.previous.pressed.emit()
+	_expect(catalog.scroll_vertical == 0, "点按回第一页")
+	var before_cash := GameState.money
+	_swipe_pages(catalog, Vector2(-108, 3))
+	_expect(catalog.scroll_vertical == catalog.stops[1] and GameState.money == before_cash, "横向滑动翻页不下单")
+	_swipe_pages(catalog, Vector2(102, 0))
+	_expect(catalog.scroll_vertical == 0, "右划返回")
+	_swipe_pages(catalog, Vector2(0, -12))
+	_expect(catalog.scroll_vertical == 12 and GameState.money == before_cash, "短拖精确跟手")
+	catalog.turn(-1)
 	var card = shop._list.find_child("Crate_potato", true, false)
 	var buy: Button = card.find_child("Buy", true, false)
 	var more: Button = card.find_child("More", true, false)
@@ -2008,7 +2114,7 @@ func _case_checkout() -> void:
 		Settings.preference(&"text_step", 2 if i % 2 else 0)
 		_simulate_screen(i)
 		await _settle()
-		_expect(ScreenFit.safe.grow(1).encloses(_box(result._sheet)), "收银安全区 %d" % i)
+		_expect(ScreenFit.safe.grow(1).encloses(_box(result._sheet)), "收银安全区 %d %s %s" % [i,_box(result._sheet),ScreenFit.safe])
 		_targets([result._menu, result._buy, result._next], "打烊页 %d" % i)
 		_fits(result._scroll, "六店明细 %d" % i)
 		_expect(result._scroll.size.y > 68, "明细可滚动 %d" % i)
@@ -2081,12 +2187,14 @@ func _case_front() -> void:
 	main._build_buttons()
 	Settings.preference(&"text_step", 2)
 	var contrast := Settings.strong_contrast
-	_expect(main._primary.text == "继续营业" and main._summary.text.contains("树下茶座") and main._summary.text.contains("定价中"), "存档显示街名和经营阶段")
+	var summary: bool = main._extras.find_children("*", "Label", true, false).any(func(l):
+		return l.text.contains("树下茶座") and l.text.contains("定价中"))
+	_expect(main._career.text == "继续营业" and summary, "更多玩法显示街名和经营阶段")
 	for i in SCREENS.size():
 		Settings.preference(&"strong_contrast", i % 2 == 1)
 		_simulate_screen(i)
 		await _settle()
-		var entries: Array = main._body.find_children("*", "Button", true, false)
+		var entries: Array = main._body.find_children("*", "Button", true, false).filter(func(b): return b.is_visible_in_tree())
 		_targets(entries, "门头 " + str(i))
 		for entry: Button in entries:
 			var fs := entry.get_theme_font_size("font_size")
@@ -2106,7 +2214,8 @@ func _case_front() -> void:
 		_expect(main._primary.has_focus() and main._card.visible, "从选档回到单机按钮")
 		main._on_record()
 		await _settle()
-		_expect(not main._card.visible and main._popup_card.has_meta("ledger"), "经营记录使用同一手账")
+		var frame := preload("res://assets/textures/journey_frame.svg")
+		_expect(not main._card.visible and main._popup_card.get_theme_stylebox("panel").texture == frame, "经营记录使用绘卷纸框")
 		_fits(main._popup_card._scroll, "账本列表 " + str(i))
 		await _choose(main._overlay, "看账本")
 		_fits(main._popup_card._scroll, "账本详情 " + str(i))
@@ -2115,8 +2224,14 @@ func _case_front() -> void:
 		main._on_settings()
 		await _settle()
 		var prefs = main.get_node("SettingsPanel")
-		_expect(prefs._card.has_meta("ledger") and ScreenFit.safe.grow(1).encloses(_box(prefs._card)), "设置手账安全区 " + str(i))
-		_fits(prefs._scroll, "设置 " + str(i))
+		_expect(prefs._card.get_theme_stylebox("panel").texture == frame and ScreenFit.safe.grow(1).encloses(_box(prefs._card)), "设置绘卷安全区 " + str(i))
+		for section in ([0,2] if prefs._wide else [0,1,2]):
+			prefs._tabs[section].pressed.emit()
+			await _settle()
+			var pair: bool = prefs._wide and section == 0
+			_expect(prefs._sections[section].visible and prefs._sections.filter(func(c): return c.visible).size() == (2 if pair else 1)
+				and (not pair or prefs._sections[1].visible and prefs._columns.columns == 2), "设置分栏 " + str(section))
+			_fits(prefs._scroll, "设置 %d/%d" % [i, section])
 		prefs.dismiss()
 		await _settle()
 		main._on_help()
@@ -2133,6 +2248,10 @@ func _case_front() -> void:
 		await _settle()
 		var net_info: ScrollContainer = main._popup_card.find_children("*", "ScrollContainer", true, false)[0]
 		_fits(net_info, "开房 " + str(i))
+		_expect(not main._net_input.get_parent().visible, "房主不用填 IP")
+		await _choose(main._popup_card, "加入房间")
+		_expect(main._net_input.get_parent().visible, "访客地址输入")
+		_fits(net_info, "加入房间 " + str(i))
 		_targets([_button(main._popup_card, "返回")], "离开联机 " + str(i))
 		main._close_overlay()
 	Settings.preference(&"strong_contrast", contrast)
@@ -2173,12 +2292,13 @@ func _case_pages() -> void:
 		dish.pressed.emit()
 		await _settle()
 		_expect(book._page.visible and book._selected == it and it.icon != null, "读 " + it.display_name)
-		var picked := dish.get_theme_stylebox("normal") as StyleBoxFlat
-		_expect(picked and picked.border_width_left >= 2 and picked.bg_color.get_luminance() > 0.6
+		var picked := dish.get_theme_stylebox("normal") as StyleBoxTexture
+		var art = preload("res://ui/journey_style.gd")
+		_expect(picked and picked.region_rect == art.tile(art.PICKED).region_rect and picked.texture_margin_left >= 10
 			and dish.get_theme_color("font_color").get_luminance() < 0.2, "选中菜品使用描边和浅底深字")
 		_fits(book._page, "工序 " + str(i))
 		var sizes := book._detail.find_children("*", "TextureRect", true, false).map(func(icon): return icon.size.x)
-		_expect(sizes == [96.0, 20.0, 28.0, 44.0], "图鉴图标实际尺寸 " + str(sizes))
+		_expect(sizes == [89.0, 20.0, 28.0, 44.0], "图鉴图标实际尺寸 " + str(sizes))
 		if book._single:
 			book._leave()
 			await _settle()
@@ -2304,8 +2424,8 @@ func _case_assignment() -> void:
 	var panel := preload("res://ui/coop_panel.gd").new()
 	main.hud.add_child(panel)
 	panel.setup(main)
-	for i in 4:
-		orders.restore_customer([_item(&"fries"), _item(&"fries"), _item(&"cola"), _item(&"milk_tea")], i, 45, 0, [1, 0, 2, 1][i])
+	for i in 10:
+		orders.restore_customer([_item(&"fries"), _item(&"fries"), _item(&"cola"), _item(&"milk_tea")], i, 45, 0, [1, 0, 2][i % 3])
 		orders.customers.back().set_ticket({"id": 44006 + i, "parts": {"0": 2, "1": 1},
 			"flavors": {"milk_tea": {"糖": ["半糖"], "冰": ["少冰"], "配料": ["珍珠"]}}})
 	Settings.preference(&"text_step", 2)
@@ -2319,6 +2439,7 @@ func _case_assignment() -> void:
 		panel.toggle()
 		await _settle()
 		_fits(panel._scroll, "认领 " + str(i))
+		_expect(panel.tickets[9].visible and panel.tickets[9].get_meta("ticket") == 44015, "可认领第十单")
 		_targets([panel._back], "分工返回")
 		_expect(panel.pop.visible and ScreenFit.safe.grow(1).encloses(_box(panel._sheet)), "分工整卡 " + str([i, panel._sheet.size]))
 		_expect(" A" in panel.parts[0].text and " B" in panel.parts[1].text and "珍珠" in panel._lines[0].text, "分工小票同名同口味")
@@ -2327,6 +2448,88 @@ func _case_assignment() -> void:
 	ScreenFit.refresh()
 
 
+
+
+func _case_wardrobe() -> void:
+	var album = RunMode.album
+	album.ensure()
+	var saved: Dictionary = album.data.duplicate(true)
+	album.data.stats = {}
+	album.data.chef = 0
+	main = load("res://scenes/main_menu.tscn").instantiate()
+	get_tree().root.add_child(main)
+	main._flavor(true)
+	await _settle()
+	var panel = main._popup_card
+	var gallery = panel.gallery
+	for i in SCREENS.size():
+		_simulate_screen(i)
+		await _settle()
+		_targets(gallery.cards + [gallery.stage,gallery.left,gallery.right,gallery.act,gallery.zoom,gallery.equip], "主厨陈列 %d" % i)
+		_expect(_box(gallery).grow(1).encloses(_box(gallery.equip)), "穿戴键在展台内")
+	gallery.cards[5].pressed.emit()
+	album.equip("chef",5)
+	_expect(gallery.chosen == 5 and gallery.equip.disabled and album.equipped_chef()==0,"未解锁可以试看，不能穿戴")
+	for k in 3:
+		album.advance_metric(k,99999)
+	var paths := {}
+	for i in 6:
+		gallery.cards[i].pressed.emit()
+		gallery.zoom.pressed.emit()
+		_expect(gallery.enlarged and not gallery.cards[i].visible,"放大 %d" % i)
+		for j in 8:
+			gallery.right.pressed.emit()
+			_expect(gallery.direction == (j+1)%8,"转身 %d" % i)
+		gallery.zoom.pressed.emit()
+		for n in 2:
+			gallery.act.pressed.emit()
+			var sheet: Texture2D = gallery._sheet
+			_expect(sheet.get_size()==Vector2(1792,1120),"方向和动作齐全")
+			paths[sheet.resource_path] = true
+		gallery.act.pressed.emit()
+		_expect(gallery._frame==13,"欢呼动作")
+		gallery.act.pressed.emit()
+		_expect(gallery._sheet==null,"结束试穿动作")
+		if i>0:
+			_expect(not gallery.equip.disabled,"成就满足后可以换装")
+			gallery.equip.pressed.emit()
+		_expect(album.equipped_chef()==i and gallery.equip.disabled,"穿戴主厨 %d" % i)
+	_expect(paths.size()==12,"六套独立空手与端盘帧图")
+	var arena := preload("res://core/arena.gd").new()
+	arena.view = Label.new()
+	arena.add_child(arena.view)
+	for i in 2:
+		var marker := TextureRect.new()
+		arena.view.add_child(marker)
+		arena.markers.append(marker)
+	var legacy := [1,0,0,0,0,0,0,0,0]
+	arena.receive({"op":"view","names":["甲","乙"],"f":legacy+[2.0,5.0]})
+	_expect(arena.markers[0].texture.atlas==album.chef_sheet(2) and arena.markers[1].texture.atlas==album.chef_sheet(5),"观战双方按座次穿戴")
+	arena.receive({"op":"replay","names":["甲","乙"],"frames":[legacy]})
+	arena._process(0)
+	_expect(arena.markers[0].texture.atlas==album.chef_sheet(0) and arena.markers[1].texture.atlas==album.chef_sheet(0),"旧战报不继承上场造型")
+	_expect(arena.frame_chef(legacy+[1.5,88],0)==0 and arena.frame_chef(legacy+[null,"3"],1)==0,"异常编号回到原味主厨")
+	arena.free()
+	for tab in [1,2,0]:
+		panel.tabs[tab].pressed.emit()
+		await _settle()
+		_expect(gallery.visible==(tab==0) and panel.list.get_parent().visible!=(tab==0),"收藏页签 %d" % tab)
+	main.queue_free()
+	await get_tree().process_frame
+	ScreenFit.refresh()
+	_boot(1,false)
+	var chef = player.get_node("ClayActor")
+	_expect(chef.walking_sheet==album.chef_sheet(5) and chef.tray_sheet==album.chef_sheet(5,true) and chef.material==null,"营业使用穿戴造型，不给角色或食物染色")
+	var kitchen := preload("res://core/campaign/kitchen.gd").new()
+	kitchen.start(0,preload("res://core/campaign/floor_plan.gd").defaults(0))
+	var runner := preload("res://core/campaign/runner.gd").new()
+	runner.setup(kitchen)
+	var view := preload("res://ui/campaign/deck_view.gd").new()
+	main.add_child(view)
+	view.setup(kitchen.plan,null,runner)
+	_expect(view.walking_sheet==chef.walking_sheet and view.tray_sheet==chef.tray_sheet,"闯关与营业共用穿戴造型")
+	album.data = saved
+	album.save()
 
 
 func _case_costumes() -> void:
@@ -2379,7 +2582,7 @@ func _case_costumes() -> void:
 		player.position += Vector2.DOWN.rotated(-i * PI / 4) * 8
 		chef._process(0.08)
 		directions[chef.angle] = true
-	_expect(directions.size() == 8 and chef.sheet == chef.TRAY and chef.pose < 10, "八方向端盘行走")
+	_expect(directions.size() == 8 and chef.sheet == chef.tray_sheet and chef.pose < 10, "八方向端盘行走")
 	player.position = origin
 	Settings.preference(&"low_motion", true)
 	chef._process(0.08)

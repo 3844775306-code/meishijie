@@ -1,46 +1,22 @@
 extends Node
-## 订单与顾客队列：生成订单、匹配出餐、结算当日数据。
+## 订单与顾客：生成订单、匹配出餐、结算当日数据。
 
 @export var customer_scene: PackedScene
 @export var menu: Array[ItemDef] = []
 ## 基础耐心，实际耐心 = 基础 + 成品的 patience_bonus
 @export var base_patience := 44.0
-## 老的四位站法（只在读旧存档、快照里没有 zone 的时候兜底）
-@export var queue_points: Array[Vector2] = [
-## 顾客站在上排柜台前沿外 18px（街景高 384，柜台从 384 起）：y = 366
-## 队列往左让开右上角的任务卡（卡片 916 起）；气泡宽 104，四个客人间距 112 才不会互相压住
-	Vector2(808, 366), Vector2(696, 366), Vector2(584, 366), Vector2(472, 366),
-]
-
-# ---------------------------------------------------------------- 多取餐口（第 47 轮）
-## 三个出餐口，按屏幕从左到右排：①544 ②864 ③1088
-## 和 main.tscn 里的对应关系是 DeliveryZone3=①、DeliveryZone=②、DeliveryZone2=③
-const ZONE_X: Array[float] = [544.0, 864.0, 1088.0]
-## 每个口后面能站两个人：第一位正对口，第二位往左让一个身位（间距 108，气泡不打架）
-const ZONE_SLOTS: Array = [
-	[Vector2(544, 366), Vector2(436, 366)],
-	[Vector2(864, 366), Vector2(756, 366)],
-	[Vector2(1088, 366), Vector2(980, 366)],
-]
-const ZONE_PER := 2
-## 场上总人数还是 4 个（原来是 4，改成 6 就等于偷偷改难度了）
-const MAX_CUSTOMERS := 4
+## 与场景里的左、中、右出餐口对齐。卡片宽 104，放大反馈时也留出间隙。
+const ZONE_X := [352.0, 736.0, 1120.0]
+const MAX_CUSTOMERS := 10
+const GUEST_GAP := 128.0
 
 var customers: Array[Node] = []
 var closed_zone := -1
-# 门外只排队，不预先生成菜单或消耗熟客来访次数。进店拿票后才计入订单。
-var line: Array[float] = []
-var line_view: Node2D
 var declined := 0
 var unfinished := 0
-var passed := 0
 var changed := 0
 var drinks := 0
 var personal := 0
-const WAIT_LIMIT := 24.0
-const LINE_LIMIT := 2
-const Outfit := preload("res://actors/outfit.gd")
-
 @onready var holders: Node2D = get_node_or_null("../Customers")
 
 
@@ -73,23 +49,21 @@ func _count_in(z: int) -> int:
 	return n
 
 
-## 该往哪个口放人：开着的口里人最少的那个，满两个就不收了
-func _open_zone() -> int:
-	var best := -1
-	var best_n := ZONE_PER
+## 并列最少时等概率选择。只查询容量时不消耗随机序列。
+func _open_zone(randomize_ties := true) -> int:
+	var options: Array[int] = []
+	var least := MAX_CUSTOMERS
 	for z in active_zones():
-		var n := _count_in(z)
-		if n < best_n:
-			best_n = n
-			best = z
-		elif n == best_n and best >= 0 and randf() < 0.5:
-			best = z
-	return best
-
-
-func _slot_pos(z: int, i: int) -> Vector2:
-	var slots: Array = ZONE_SLOTS[clampi(z, 0, ZONE_SLOTS.size() - 1)]
-	return slots[clampi(i, 0, slots.size() - 1)]
+		var count := _count_in(z)
+		if count > least:
+			continue
+		if count < least:
+			options.clear()
+			least = count
+		options.append(z)
+	if options.is_empty():
+		return -1
+	return options.pick_random() if randomize_ties and options.size() > 1 else options[0]
 
 
 ## 每天开张前由 main 按「今天卖什么」重新注入
@@ -98,85 +72,28 @@ func set_menu(list: Array[ItemDef]) -> void:
 
 
 func can_spawn() -> bool:
-	return customers.size() < MAX_CUSTOMERS and _open_zone() >= 0
+	return customers.size() < MAX_CUSTOMERS and _open_zone(false) >= 0
 
 
 func pack_service() -> Dictionary:
-	return {"line": line.duplicate(), "declined": declined, "unfinished": unfinished,
-		"passed": passed, "changed": changed, "drinks": drinks, "personal": personal}
+	return {"declined": declined, "unfinished": unfinished,
+		"changed": changed, "drinks": drinks, "personal": personal}
 
 
 func restore_service(data: Dictionary) -> void:
-	line.clear()
-	for seconds in data.get("line", []).slice(0, LINE_LIMIT):
-		line.append(clampf(float(seconds), 0.0, WAIT_LIMIT))
+	# 旧档的门外候位没有订单，读档时忽略。
 	declined = int(data.get("declined", 0))
 	unfinished = int(data.get("unfinished", 0))
-	passed = int(data.get("passed", 0))
 	changed = int(data.get("changed", 0))
 	drinks = int(data.get("drinks", 0))
 	personal = int(data.get("personal", mini(GameState.district.FULL_SUPPORT_ORDERS, GameState.orders_done)))
-	show_line(line.size())
 
 
-func show_line(count: int) -> void:
-	if count == 0 and not line_view:
-		return
-	if not line_view:
-		line_view = Node2D.new()
-		line_view.name = "StreetLine"
-		line_view.position = Vector2(224, 316)
-		holders.add_child(line_view)
-		for i in LINE_LIMIT:
-			var guest := Sprite2D.new()
-			guest.texture = Outfit.PEOPLE[i + 1]
-			guest.hframes = 11
-			guest.vframes = 3
-			guest.frame = 6
-			guest.position.x = -i * 72.0
-			guest.scale = Vector2.ONE * 0.88
-			line_view.add_child(guest)
-		var label := Label.new()
-		label.name = "Waiting"
-		label.position = Vector2(-79, -78)
-		label.size = Vector2(100, 26)
-		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		label.add_theme_font_size_override("font_size", 17)
-		label.add_theme_constant_override("outline_size", 6)
-		label.add_theme_color_override("font_outline_color", Color("442915"))
-		line_view.add_child(label)
-	line_view.visible = count > 0
-	for i in LINE_LIMIT:
-		line_view.get_child(i).visible = i < count
-	line_view.get_node("Waiting").text = "候位 %d" % count
-
-
-func advance_line(delta: float, arriving: bool, reserve := false) -> void:
-	var old := line.size()
-	for i in line.size():
-		line[i] -= delta
-	while line and line.front() <= 0:
-		passed += 1
-		line.pop_front()
+func admit(reserve := false) -> void:
 	var quiet := GameState.plan.reserve_feast and GameState.journey.feast(GameState.day_index)
-	var cap := mini(2 if quiet else MAX_CUSTOMERS, active_zones().size() * ZONE_PER) - int(reserve)
-	if line and customers.size() < cap and can_spawn():
-		line.pop_front()
+	var cap := 2 if quiet else MAX_CUSTOMERS
+	if customers.size() < cap - int(reserve):
 		spawn()
-	if arriving:
-		if line.is_empty() and customers.size() < cap and can_spawn():
-			spawn()
-		elif not quiet and line.size() < LINE_LIMIT:
-			line.append(WAIT_LIMIT)
-	if old != line.size():
-		show_line(line.size())
-
-
-func stop_admitting() -> void:
-	if line:
-		passed += line.size()
-		line.clear()
-		show_line(0)
 
 
 func spawn() -> void:
@@ -190,11 +107,26 @@ func spawn() -> void:
 	c.finished.connect(_on_finished)
 	c.zone = z
 	customers.append(c)
+	if not RunMode.is_career():
+		RunMode.challenge.order_for(c)
+		_reflow()
+		return
 	var main := get_parent()
 	var real_day: bool = is_instance_valid(main) and "running" in main and main.running
 	var ticket := GameState.life.profile(main.time_left) if real_day else {}
+	if real_day and main.service_plan:
+		var k := clampi(GameState.life.serial,1,main.service_count)
+		var row: Array = main.service_plan.batches[0][k]
+		ticket["wave"] = row[3]
+		ticket["number"] = k
+		ticket["manual"] = ticket.has("course") or k%4==1
+		if not ticket.has("course") and not ticket.has("reserved") and ticket.get("person",-1)<0:
+			ticket["planned"] = row[1]
 	var items := _pick_order_list(ticket)
-	c.setup(items, _slot_pos(z, _count_in(z) - 1), base_patience)
+	if real_day and main.service_plan and (items.size()>1 or ticket.manual):
+		ticket["manual"] = true
+		if not ticket.has("course"): ticket["label"] = "亲送"
+	c.setup(items, Vector2(ZONE_X[z], 366), base_patience)
 	if real_day:
 		main.snacks.assign(c, ticket)
 	c.set_ticket(ticket, true)
@@ -306,6 +238,10 @@ func _pick_order_list(ticket: Dictionary = {}) -> Array[ItemDef]:
 	var bundle := GameState.plan.choose_meal(ticket, menu)
 	if not bundle.is_empty():
 		return bundle
+	if ticket.has("planned"):
+		for id in String(ticket.planned).split(" "):
+			out.append(StationLibrary.find_item(id))
+		return out
 	var first := _preferred(ticket)
 	if first == null:
 		return out
@@ -341,6 +277,8 @@ func try_deliver(item: ItemDef, zone := -1, by_player := true) -> bool:
 	var recipient = null
 	for c in customers:
 		if not is_instance_valid(c) or not c.active or not c.wants(item) or (zone >= 0 and int(c.zone) != zone):
+			continue
+		if not by_player and c.ticket.get("manual",false):
 			continue
 		if not recipient or c.table_order() < recipient.table_order():
 			recipient = c
@@ -399,7 +337,7 @@ func pick_customer(at: Vector2) -> Node:
 
 ## 只有本机店主能改票。点开小票后再对照原顾客，队伍前移不会伤及下一位。
 func _modifiable(c) -> bool:
-	return not Net.is_client() and is_instance_valid(c) and c.active and customers.has(c) and not c.served
+	return RunMode.is_career() and not Net.is_client() and is_instance_valid(c) and c.active and customers.has(c) and not c.served
 
 
 func suggest(c) -> Dictionary:
@@ -468,7 +406,7 @@ func offer_drink(c) -> bool:
 
 
 func decline(c) -> bool:
-	if not _modifiable(c):
+	if RunMode.challenge.paced_shift or not _modifiable(c):
 		return false
 	c.ticket.declined = true
 	c._leave(false)
@@ -476,7 +414,6 @@ func decline(c) -> bool:
 
 
 func account_unfinished() -> void:
-	stop_admitting()
 	for c in customers:
 		if is_instance_valid(c) and c.active and not c.served:
 			unfinished += 1
@@ -495,6 +432,10 @@ func _on_finished(c, was_served: bool, waited: float) -> void:
 	if not customers.has(c):
 		return
 	customers.erase(c)
+	if RunMode.flavor.playing and was_served:
+		RunMode.flavor.delivery(c,customers)
+	if not RunMode.is_career():
+		RunMode.challenge.record(c,was_served)
 	var joint: int = get_parent().coop.finish(c, was_served) if Net.is_host() else 0
 	if joint:
 		GameState.bonus(joint)
@@ -541,6 +482,8 @@ func _on_finished(c, was_served: bool, waited: float) -> void:
 		# 客人吃上了，街坊嘴里就有句好话（+0.02★）
 		GameState.rating_on_served()
 	else:
+		if RunMode.is_career() and c.ticket.has("wave") and not get_parent().first_missed:
+			get_parent().first_missed = "%s第%d单"%[get_parent().service_plan.meals[int(c.ticket.wave)].title,int(c.ticket.number)]
 		GameState.life.reward(c.ticket, false, waited, 0)
 		GameState.orders_lost += 1
 		for dish in c.pending_items():
@@ -562,23 +505,23 @@ func _on_finished(c, was_served: bool, waited: float) -> void:
 ## 读档恢复：按快照把客人原地摆回去（不走入场动画、不放"来了"的音效）
 ## 耐心和已等时间用存档里的值覆盖——不然一读档所有人都"满血重来"，等于白嫖
 ## src 可以是单道菜，也可以是一整单（Array[ItemDef]）
-func restore_customer(src: Variant, slot: int, patience_left: float, waited_in: float,
+func restore_customer(src: Variant, _slot: int, patience_left: float, waited_in: float,
 		zone := -1, pay_mul := 1.0, deals := 0) -> void:
 	var empty: bool = src == null or (src is Array and (src as Array).is_empty())
-	if empty or customer_scene == null:
+	if empty or customer_scene == null or customers.size() >= MAX_CUSTOMERS:
 		return
 	var z := zone
 	if z < 0:
 		# 旧存档只记了"第几个"，按原来那条横队的顺序摊回去（都算 2 号口）
 		z = 1
-	z = clampi(z, 0, ZONE_SLOTS.size() - 1)
+	z = clampi(z, 0, ZONE_X.size() - 1)
 	var c := customer_scene.instantiate()
 	holders.add_child(c)
 	c.finished.connect(_on_finished)
 	customers.append(c)
 	c.zone = z
-	var idx := maxi(_count_in(z) - 1, 0)
-	c.setup(src, _slot_pos(z, idx), base_patience, true)
+	c.setup(src, Vector2(ZONE_X[z], 366), base_patience, true)
+	_reflow()
 	c.patience = clampf(patience_left, 0.1, c.patience_max)
 	c.waited = maxf(waited_in, 0.0)
 	if c.has_method("restore_deal"):
@@ -595,21 +538,25 @@ func freeze_all() -> void:
 			c.freeze_quiet()
 
 
-## 按口分组重排：每个口自己一列，第一位正对口，第二位往左退一个身位
+## 每组对准自己的窗口。先给右侧顾客留出必要空间，再按从左到右的顺序落位。
+## 点单和交单同时发生时，直接更新所有卡片的位置，避免相向移动的动画穿过邻单。
 func _reflow() -> void:
-	var used := {}
-	for c in customers:
-		if not is_instance_valid(c):
+	var remaining := customers.size()
+	var edge := 64.0
+	for z in ZONE_X.size():
+		var count := _count_in(z)
+		if count == 0:
 			continue
-		var z: int = int(c.zone)
-		var i: int = int(used.get(z, 0))
-		used[z] = i + 1
-		var tw := create_tween()
-		tw.tween_property(c, "global_position", _slot_pos(z, i), 0.35)
+		var center: float = ZONE_X[z]
+		var start := clampf(center - (count - 1) * GUEST_GAP / 2, edge, 1216.0 - (remaining - 1) * GUEST_GAP)
+		for c in customers:
+			if is_instance_valid(c) and int(c.zone) == z:
+				c.global_position = Vector2(start, 366)
+				start += GUEST_GAP
+		edge = start
+		remaining -= count
 
 
-## 点气泡查单，点客人砍价。用 _unhandled_input 是为了让按钮、面板先吃点击——
-## 玩家点商店按钮那一下不该顺手把客人的价给砍了。
 func _unhandled_input(event: InputEvent) -> void:
 	var pos := Vector2.ZERO
 	var hit := false

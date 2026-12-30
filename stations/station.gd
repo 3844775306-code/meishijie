@@ -592,11 +592,18 @@ func _process_prompt() -> String:
 ## 这台子现在有没有人盯着。needs_company = false 的（机器类）一律算有人。
 ## 拉回玩家/小工的判定走 group，别在这儿硬编码玩家路径。
 func _attended() -> bool:
+	var extra_range := 0
+	if RunMode.flavor.playing:
+		var f = RunMode.flavor
+		if f.has(19) or (f.has(18) and String(name).begins_with("Fryer")) or (f.has(6) and name==&"CuttingBoard"):
+			return true
+		if f.has(20):
+			extra_range = 60
 	if not needs_company or (name == &"CuttingBoard" and GameState.level_of(name) >= 3):
 		return true
 	for n in get_tree().get_nodes_in_group(&"watchers"):
 		if n is Node2D and n.is_visible_in_tree() \
-			and global_position.distance_to((n as Node2D).global_position) <= WATCH_RANGE:
+			and global_position.distance_to((n as Node2D).global_position) <= WATCH_RANGE + extra_range:
 			return true
 	return false
 
@@ -1153,7 +1160,7 @@ func _process(delta: float) -> void:
 			if watched:
 				GameState.ledger.busy(label_text, delta)
 				var before := progress
-				progress = minf(progress + delta * _speed() * GameState.plan.speed(String(name), active.output_item) / maxf(active.process_time, 0.01), 1.0)
+				progress = minf(progress + delta * RunMode.arena.speed() * _speed() * GameState.plan.speed(String(name), active.output_item) / maxf(active.process_time, 0.01), 1.0)
 				if name == &"CuttingBoard" and before < 0.53 and progress >= 0.53:
 					Sfx.play(&"cut_second", -11.0)
 				bar.value = progress * 100.0
@@ -1179,6 +1186,13 @@ func _process(delta: float) -> void:
 			return
 		2:
 			var limit := GameState.burn_window(name, active)
+			if RunMode.flavor.playing and String(name).begins_with("Fryer"):
+				if RunMode.flavor.has(4):
+					limit = 0
+				elif RunMode.flavor.has(2):
+					limit *= 2.0
+				if RunMode.flavor.event()==13:
+					limit *= 1.5
 			if limit > 0.0 and not extra.protected(self):
 				if burn_accum < limit * 0.7 and burn_accum + delta >= limit * 0.7:
 					Sfx.play(&"alarm", -6.0)
@@ -1564,7 +1578,9 @@ func _stars() -> String:
 
 ## 这台机器的速度系数：升一级快 12%，加工 / 洗盘 / 传送带都吃这一项
 func _speed() -> float:
-	return GameState.station_speed(String(name))
+	# 与主线相同的备餐时长。老营业断点和竞技对战保留原速度。
+	var paced: bool = RunMode.challenge.paced_shift or RunMode.challenge.mode in ["rush","tour"]
+	return GameState.station_speed(String(name))/(0.65 if paced else 1.0)
 
 
 func _refresh() -> void:

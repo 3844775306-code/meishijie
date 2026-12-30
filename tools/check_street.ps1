@@ -46,7 +46,7 @@ function Confirm-StreetCheck($Check, [string]$Success) {
     }
     $diagnostics = $lines + @(Get-Content -Encoding UTF8 -LiteralPath $Check.Err)
     $alerts = @($diagnostics | Where-Object { $_ -cmatch 'SCRIPT ERROR:|^ERROR:|^WARNING:|^FLOW (FAIL|TIMEOUT)|^\[FAIL\]|^STREET FAIL|^NET \w+ FAIL|^\s*\u2718' } | Select-Object -Unique)
-    $lines | Where-Object { $_ -match '^(FLOW OK|STREET OK|NET \w+ OK|\[case\]|\[balance\] 48 days|\[balance\] D48 )' } | ForEach-Object { Write-Host $_ }
+    $lines | Where-Object { $_ -match '^(CAMPAIGN OK|VOYAGE errors=|FLOW OK|STREET OK|NET \w+ OK|\[case\]|\[balance\] 48 days|\[balance\] D48 )' } | ForEach-Object { Write-Host $_ }
     if ($Check.Process.ExitCode -ne 0 -or $alerts.Count -or -not ($lines -match $Success)) {
         $failed.Add($Check.Name)
         $alerts | Select-Object -First 30 | ForEach-Object { Write-Host $_ }
@@ -55,6 +55,10 @@ function Confirm-StreetCheck($Check, [string]$Success) {
 }
 $offline = @('--fixed-fps','60','--quit-after','18000')
 if ($Final) {
+    $campaign = Start-StreetCheck 'campaign' ($offline + @('res://tools/campaign_test.tscn'))
+    Confirm-StreetCheck $campaign '^CAMPAIGN OK'
+    $voyage = Start-StreetCheck 'voyage' ($offline + @('res://tools/voyage_test.tscn'))
+    Confirm-StreetCheck $voyage '^VOYAGE errors=0'
     $flow = Start-StreetCheck 'flow' ($offline + @('res://tools/flow_test.tscn'))
     Confirm-StreetCheck $flow '^FLOW OK'
 }
@@ -70,7 +74,10 @@ if ($chosen -contains 'records') {
 }
 function Test-StreetNetwork([string]$Prefix, [int]$Port) {
     $netFlags = @('--max-fps','60','--quit-after','7200','res://tools/net_test.tscn','--',"--port=$port")
-    if ($Prefix) { $netFlags += '--fresh' }
+    if ($Prefix) {
+        # One shared token per pair. A slow host must actually open its room before the guest joins.
+        $netFlags += @('--fresh', ('--room-id=' + [Guid]::NewGuid().ToString('N')))
+    }
     $room = Start-StreetCheck ($Prefix + 'host') ($netFlags + @('--host'))
     $guest = Start-StreetCheck ($Prefix + 'client') ($netFlags + @('--join'))
     Confirm-StreetCheck $room '^NET host OK'

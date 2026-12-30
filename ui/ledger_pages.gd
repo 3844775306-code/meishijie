@@ -5,13 +5,16 @@ const RUST := Color("9f361b")
 const TEA := Color("316547")
 const DIM := Color("78553b")
 const SORTS := ["modified", "day", "created", "size"]
-var _scroll := ScrollContainer.new()
+var _scroll := preload("res://ui/paged_scroll.gd").new()
 var _paper := VBoxContainer.new()
+var _rail: BoxContainer
+var _content := BoxContainer.new()
 var _buttons: Array[Button] = []
 var is_detail := false
 var _grids: Array[GridContainer] = []
 var _menu
 var _report := false
+var _selected := 0
 
 
 func _start(menu, heading: String, back: Callable, tabs: Array) -> void:
@@ -20,27 +23,38 @@ func _start(menu, heading: String, back: Callable, tabs: Array) -> void:
 	body.add_theme_constant_override("separation", 8)
 	add_child(body)
 	var top := _row(body)
-	Ledger.heading(_label(top, heading, 21))
+	Ledger.heading(_label(top, heading, 21),Ledger.Art.BOOK)
 	var close := _button(top, "返回", back)
 	close.size_flags_horizontal = SIZE_SHRINK_END
 	close.custom_minimum_size.x = 78
+	_content.size_flags_vertical = SIZE_EXPAND_FILL
+	_content.add_theme_constant_override("separation", 9)
+	body.add_child(_content)
 	if not tabs.is_empty():
-		var nav := _row(body)
-		nav.add_theme_constant_override("separation", 6)
+		_rail = BoxContainer.new()
+		_content.add_child(_rail)
 		for i in tabs.size():
-			_buttons.append(_button(nav, tabs[i], _select.bind(i)))
+			_buttons.append(_button(_rail, tabs[i], _select.bind(i)))
 	_scroll.follow_focus = true
 	_scroll.size_flags_vertical = SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	body.add_child(_scroll)
+	_scroll.size_flags_horizontal = SIZE_EXPAND_FILL
+	_content.add_child(_scroll)
 	_paper.size_flags_horizontal = SIZE_EXPAND_FILL
 	_paper.add_theme_constant_override("separation", 9)
 	_scroll.add_child(_paper)
+	_scroll.swipe.connect(func(direction: int):
+		if not _buttons.is_empty():
+			_select(clampi(_selected + direction, 0, _buttons.size() - 1)))
 	resized.connect(_columns)
 
 
 func _columns() -> void:
-	var narrow := size.x < (570 if Settings.text_step > 0 else 484)
+	var side := not _buttons.is_empty() and size.x >= 600 and size.y >= 319
+	_content.vertical = not side
+	if not _buttons.is_empty():
+		Ledger.sidebar(_rail,side,92)
+	var narrow := size.x - (101 if side else 0) < (570 if Settings.text_step > 0 else 484)
 	for grid in _grids:
 		grid.columns = 1 if narrow else 2
 
@@ -60,7 +74,7 @@ func _label(parent: Control, text: String, fs: int, color := Ledger.INK) -> Labe
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.add_theme_font_size_override("font_size", ScreenFit.font(fs))
 	l.add_theme_color_override("font_color", color)
-	l.add_theme_constant_override("line_spacing", 3)
+	l.add_theme_constant_override("line_spacing", 1)
 	parent.add_child(l)
 	return l
 
@@ -92,11 +106,7 @@ func _icon(parent: Control, art: String, side: int) -> void:
 func _card(parent: Control, warm := false) -> VBoxContainer:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = SIZE_EXPAND_FILL
-	var surface := Ledger.row_card(false, 11)
-	if warm:
-		surface.bg_color = Color("ffe1ab")
-		surface.border_color = Ledger.INK if Settings.strong_contrast else Color("cd823c")
-	card.add_theme_stylebox_override("panel", surface)
+	card.add_theme_stylebox_override("panel", Ledger.row_card(warm, 10))
 	parent.add_child(card)
 	var body := VBoxContainer.new()
 	body.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -116,13 +126,14 @@ func _grid() -> GridContainer:
 
 
 func _select(i: int) -> void:
+	_selected = i
 	_scroll.scroll_vertical = 0
 	_grids.clear()
 	for node in _paper.get_children():
 		_paper.remove_child(node)
 		node.queue_free()
 	for j in _buttons.size():
-		Ledger.button(_buttons[j], j == i)
+		Ledger.tab(_buttons[j], j == i)
 		UIStyle.fit_button(_buttons[j], 14, 44, 2)
 	if _report:
 		_menu.record_order = i
@@ -229,19 +240,19 @@ func _help(i: int) -> void:
 	var grid := _grid()
 	match i:
 		0:
-			_note(grid, "ch_chef", "走到工位旁", "拖摇杆移动，点操作键取放食物。左右手可在设置里切换。" if touch else "WASD 移动，靠近土豆箱按 E 取料，再按 E 把土豆放上切板。")
-			_note(grid, "st_fryer", "看住火候", "切好后取出薯条，放进炸锅。站在锅边，看到「取走」就出锅。")
-			_note(grid, "st_delivery", "交给顾客", "把薯条送到中间窗口。解锁更多窗口后，按顾客头顶的号码出餐。")
-			_note(grid, "act_carry", "移动厨具", "空手靠近厨具，点「搬起」，对准空台面点「放下」。" if touch else "空手靠近厨具按 G 搬起，对准空台面再按 G 放下。")
+			_note(grid, "ch_chef", "先取一颗土豆", "点工位自动走近操作，也能拖摇杆移动，点交互键取放。" if touch else "点工位自动走近操作，也能用 WASD 移动，到土豆箱旁按 E。")
+			_note(grid, "st_fryer", "看住火候", "切好取走薯条坯，放进炸锅，绿条亮起就取。首关每锅两份，第二份空手点绿标订单送。")
+			_note(grid, "st_delivery", "零跑单过关", "限时交齐并达成目标。顶栏提前 8 秒预告下一波，趁空备餐。看菜谱会暂停倒计时。")
+			_note(grid, "act_carry", "开灶前布置厨房", "点两格交换厨具，副岛可移位或旋转。切换方案 A、B 可以各存一套。")
 		1:
-			_note(grid, "act_out", "投掷食物", "拿着食物拖动轮盘瞄准，松手投掷。" if touch else "拿着食物按住 F 蓄力，松手投掷。也可以拖动投掷轮盘。")
-			_note(grid, "ch_cust_a", "查单与让价", ("点头顶气泡查单。" if touch else "点气泡或按 Q 查单。") + "点顾客降价 15%，多等 5 秒，每单最多三次。")
-			_note(grid, "act_wash", "装盘与洗盘", "第 19 天起有装盘菜。去盘子架装盘，把脏盘拿到水槽洗。")
-			_note(grid, "item_fries", "暂停与打烊", "点「暂停」可以提前打烊。" if touch else "Esc 打开暂停菜单，按 T 申请提前打烊。")
+			_note(grid, "act_out", "闯关 · 换手与投掷", "点换手可带第二份餐。拖动投掷轮盘瞄准工位，松手投掷。" if touch else "H 换手带第二份餐，F 朝面前的工位投掷。触摸时可拖动投掷轮盘。")
+			_note(grid, "ch_cust_a", "闯关 · 快单与星章", "耐心剩一半以上交齐算快单。过关一星，零错口、零烧焦、零丢弃再得一星，快单占四分之三再得一星。")
+			_note(grid, "act_wash", "装盘与洗盘", "炒菜要装盘，保温餐也要用净盘。闯关时空手点有脏盘的窗口，整摞拿去水槽洗。")
+			_note(grid, "item_fries", "经营专用操作", "空手搬起厨具，再到空台放下。交齐订单后收摊，跑单可重试当天。" if touch else "按 G 搬放厨具，Q 查单。交齐订单后收摊，跑单可重试当天。")
 		2:
 			_note(grid, "st_box_potato", "留好租金再进货", "打烊后点「进货」。营业时临时补货会加价。" if touch else "打烊后按 R 进商店，先看天气和流行菜。营业时按 B 临时补货会加价。")
 			_note(grid, "item_jianbing", "街口小吃", "第 12 天起可以买小吃车。" + ("点「小吃」选菜，按提示制作。" if touch else "按 K 选菜，按提示制作。"))
-			_note(grid, "st_delivery", "分区与窗口", "单人每五天分区，从中间通道换边。第 13 天开左口，第 31 天开右口。")
+			_note(grid, "st_delivery", "分区与窗口", "单人每五天分区，从中间通道换边。第 13 天开左口，第 31 天开右口。全场最多 10 人，顾客选人少的窗口，到窗即计时。")
 			_note(grid, "item_double_burger", "街坊宴", "第 48 天先迎三位熟客，余 85 秒拼桌，45 秒压轴。整席上齐且服务 70 分可授匾，每六天可再办。" + GameState.journey.gold_rule() + "。")
 		3:
 			_note(grid, "ch_helper", "分工合作", "点「分工」认领任务或喊话。" if touch else "按 C 认领任务或喊话。")

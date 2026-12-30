@@ -1,16 +1,17 @@
 extends Control
+const Ledger := preload("res://ui/ledger_style.gd")
 ## 查单不触发交易。每次操作前按原始 id 重新找顾客，防止队列前移后让错价。
 const TicketView := preload("res://ui/ticket_view.gd")
 var main
 var selected := -1
 var _before: Control
 var _paper := PanelContainer.new()
-var _slots := HBoxContainer.new()
+var _slots := GridContainer.new()
 var _heading := Label.new()
 var _seal: TextureRect
 var _back := Button.new()
 var _detail := Label.new()
-var _scroll := ScrollContainer.new()
+var _scroll := preload("res://ui/paged_scroll.gd").new()
 var _rows: Array[HBoxContainer] = []
 var _deal := Button.new()
 var _decline := Button.new()
@@ -31,14 +32,11 @@ func setup(game) -> void:
 	main = game
 	mouse_filter = MOUSE_FILTER_STOP
 	var dim := ColorRect.new()
-	dim.color = Color(0.12, 0.07, 0.035, 0.56)
+	dim.color = Ledger.DIM
 	dim.mouse_filter = MOUSE_FILTER_STOP
 	dim.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	add_child(dim)
-	var paper := UIStyle.card(UIStyle.CARD, 16, UIStyle.CARD_EDGE, 2, 12)
-	paper.shadow_color = UIStyle.SHADOW
-	paper.shadow_size = 12
-	_paper.add_theme_stylebox_override("panel", paper)
+	Ledger.board(_paper,12)
 	add_child(_paper)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
@@ -48,9 +46,10 @@ func setup(game) -> void:
 	_seal = UIStyle.add_seal(top)
 	_label(top, _heading, 20, UIStyle.INK)
 	_button(top, _back, "收起", close)
-	_slots.add_theme_constant_override("separation", 6)
+	_slots.columns = 5
+	_slots.add_theme_constant_override("h_separation", 6)
 	box.add_child(_slots)
-	for i in 4:
+	for i in main.orders.MAX_CUSTOMERS:
 		var b := Button.new()
 		_button(_slots, b, "", func(): choose(int(b.get_meta("ticket", -1))))
 		b.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -125,7 +124,8 @@ func _button(parent: Node, b: Button, caption: String, action: Callable) -> void
 	b.custom_minimum_size = Vector2(50, 44)
 	b.text = caption
 	b.clip_text = true
-	UIStyle.paint_button_row(b, 16, false)
+	Ledger.button(b)
+	b.add_theme_font_size_override("font_size",16)
 	b.add_theme_stylebox_override("focus", UIStyle.focus_ring())
 	b.pressed.connect(action)
 	parent.add_child(b)
@@ -137,6 +137,7 @@ func layout() -> void:
 	var limit := Vector2(548, 575) if Settings.text_step == 0 else Vector2(628, 668)
 	_paper.size = limit.min(space)
 	_paper.position = (size - _paper.size) * 0.5
+	_slots.columns = 3 if _paper.size.x < 440 else 5
 	_seal.visible = size.x > 440
 	_back.custom_minimum_size.x = 68
 	_heading.add_theme_font_size_override("font_size", ScreenFit.font(18 if size.x < 420 else 21))
@@ -260,24 +261,27 @@ func _process(delta: float) -> void:
 func _refresh() -> void:
 	var active := 0
 	for guest in main.orders.customers:
-		if not is_instance_valid(guest) or not guest.active or active >= 4:
+		if not is_instance_valid(guest) or not guest.active or active >= _slots.get_child_count():
 			continue
 		var id := int(guest.ticket.get("id", 0))
 		if selected == -1:
 			selected = id
 		var tab := _slots.get_child(active) as Button
 		tab.set_meta("ticket", id)
-		tab.text = ("● " if id == selected else "") + TicketView.number(guest.ticket) + "号"
+		tab.text = TicketView.number(guest.ticket) + "号"
+		if tab.get_meta("picked", -1) != int(id == selected):
+			tab.set_meta("picked", int(id == selected))
+			preload("res://ui/ledger_style.gd").button(tab, id == selected)
 		tab.show()
 		active += 1
-	for i in range(active, 4):
+	for i in range(active, _slots.get_child_count()):
 		_slots.get_child(i).hide()
 	_slots.visible = active > 1 or (active > 0 and not _current())
 	var guest = _current()
 	_detail.visible = guest != null
 	_deal.visible = guest != null
 	var host := guest != null and not Net.is_client() and RunMode.is_career()
-	_decline.visible = host
+	_decline.visible = host and not RunMode.challenge.paced_shift
 	_decline.text = "确认婉拒 · 中断连击，口碑 −0.06" if _confirmation == selected else "婉拒此单"
 	_gift.visible = host and not guest.ticket.has("drink") and GameState.hand and GameState.hand.id == &"cola"
 	_offer = main.orders.suggest(guest) if host else {}
@@ -296,7 +300,7 @@ func _refresh() -> void:
 	_heading.text = "%s号  ·  %s  ·  ¥%d" % [TicketView.number(guest.ticket), TicketView.port(guest.zone), guest.price_now()]
 	_detail.text = "已交 %d/%d   ·   还剩 %d 秒" % [guest.orders.size() - guest.dishes_left(), guest.orders.size(), ceili(guest.patience)]
 	_detail.add_theme_color_override("font_color", UIStyle.DANGER if guest.is_urgent() else UIStyle.PRICE)
-	var me := multiplayer.get_unique_id() if Net.is_online() else 1
+	var me := Net.local_id() if Net.is_online() else 1
 	var ready := TicketView.ready_lines(main)
 	var ready_text := PackedStringArray()
 	for i in 4:

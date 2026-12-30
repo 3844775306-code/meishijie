@@ -9,7 +9,8 @@ var _detail: VBoxContainer
 var _catalog: ScrollContainer
 var _page: ScrollContainer
 var _pair: HBoxContainer
-var _filters: HBoxContainer
+var _filters := BoxContainer.new()
+var _side := false
 var _count: Label
 var _back: Button
 var _filter := 0
@@ -24,11 +25,11 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_root.mount(self, Vector2(1160, 842), true)
 	var top := _root.row(_root.body)
-	Ledger.heading(_root.line(top, "街坊菜谱", 20))
+	Ledger.heading(_root.line(top, "街坊菜谱", 20),Ledger.Art.BOOK)
 	_count = _root.line(top, "", 13, UIStyle.DIM, false)
 	_back = _root.action(top, "返回", _leave)
 	_back.custom_minimum_size.x = 78
-	_filters = _root.row(_root.body)
+	_root.body.add_child(_filters)
 	for i in 3:
 		var b := _root.action(_filters, ["全部", "已解锁", "待解锁"][i], _on_filter.bind(i))
 		b.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -43,17 +44,32 @@ func _ready() -> void:
 	_page = _root.scroll(_pair)
 	_detail = _root.col(_page, 7)
 	ScreenFit.changed.connect(_arrange)
+	ScreenFit.changed.connect(_fill_detail)
 	_refresh()
 	_chips[0].grab_focus()
 
 
 func _arrange() -> void:
 	var space := _root.room.x
-	_single = space < (615 if Settings.text_step > 0 else 570)
+	_single = space < (615 if Settings.text_step > 0 else 570) or _root.room.y < 480
 	if not _single:
 		_reading = false
 	var multiple := space > (980 if Settings.text_step > 0 else 900)
-	_grid.columns = 2 if multiple or (_single and space > 505) else 1
+	_side = space >= 575
+	var host: Control = _pair if _side else _root.body
+	if _filters.get_parent() != host:
+		_filters.reparent(host, false)
+		host.move_child(_filters, 0 if _side else 1)
+	Ledger.sidebar(_filters, _side, 94 if Settings.text_step == 0 else 105)
+	_grid.add_theme_constant_override("h_separation", 7)
+	_grid.add_theme_constant_override("v_separation", 7)
+	_grid.columns = clampi(floori((space + 10) / (218 + Settings.text_step * 18)), 1, 4) if _single else (2 if multiple else 1)
+	if _side and _single:
+		_grid.columns = clampi(int((space - 99) / (166 + 20 * Settings.text_step)), 1, 4)
+	elif _side and space < 1020:
+		_grid.columns = 1
+	for card in _cards.values():
+		_size_card(card)
 	_catalog.size_flags_stretch_ratio = 1.48 if multiple else 0.92
 	_catalog.visible = not _single or not _reading
 	_page.visible = not _single or _reading
@@ -88,7 +104,7 @@ func _refresh() -> void:
 	_root.clear(_grid)
 	_cards.clear()
 	for i in _chips.size():
-		Ledger.button(_chips[i], i == _filter)
+		Ledger.tab(_chips[i], i == _filter)
 		UIStyle.fit_button(_chips[i], 15)
 	var dishes := _dish_ids()
 	_count.text = "%d / %d 道菜" % [dishes.size(), StationLibrary.sellable().size()]
@@ -105,18 +121,9 @@ func _refresh() -> void:
 func _dish_card(it: ItemDef) -> Button:
 	var open := GameState.is_unlocked(it.id)
 	var day := int(GameState.UNLOCK_DAY.get(it.id, 1))
-	var card := Button.new()
+	var hint := "已解锁" if open else "第 %d 天" % day
+	var card := Ledger.catalog_item(it.display_name,hint,"¥%d" % GameState.sell_price(it),it.icon)
 	card.name = String(it.id)
-	card.text = it.display_name + "\n¥%d · %s" % [GameState.sell_price(it), ("第 %d 天" % day) if not open else "已解锁"]
-	card.size_flags_horizontal = SIZE_EXPAND_FILL
-	card.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	card.custom_minimum_size = Vector2(0, 84)
-	card.icon = it.icon
-	card.expand_icon = true
-	card.add_theme_constant_override("icon_max_width", 54)
-	card.add_theme_constant_override("h_separation", 9)
-	card.add_theme_font_size_override("font_size", ScreenFit.font(15))
 	card.pressed.connect(_choose.bind(it))
 	_grid.add_child(card)
 	_paint_card(card, it == _selected)
@@ -125,7 +132,13 @@ func _dish_card(it: ItemDef) -> Button:
 
 func _paint_card(card: Button, picked: bool) -> void:
 	Ledger.button(card, picked, Ledger.Kind.DISH)
-	UIStyle.fit_button(card, 15, 84, 9)
+	_size_card(card)
+
+
+func _size_card(card: Button) -> void:
+	var compact := _single and _side
+	var height := clampf(floorf((_root.room.y - 124) / 3.0), 68, 83) if compact else 84.0
+	UIStyle.fit_button(card, 13 if compact else 15, height, 5 if compact else 9)
 
 
 func _choose(it: ItemDef) -> void:
@@ -149,24 +162,35 @@ func _fill_detail() -> void:
 		return
 
 	var it := _selected
+	var split := _single and _root.room.x > 575 and _root.room.y < 480
+	var first := _root.row(_detail, 18) if split else null
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 12)
-	_detail.add_child(head)
+	if split:
+		head.custom_minimum_size.x = 272
+		head.size_flags_vertical = SIZE_SHRINK_BEGIN
+		first.add_child(head)
+	else:
+		_detail.add_child(head)
 
+	var plate := PanelContainer.new()
+	plate.size_flags_vertical = SIZE_SHRINK_CENTER
+	plate.add_theme_stylebox_override("panel",Ledger.Art.tile(Ledger.Art.HONEY))
+	head.add_child(plate)
 	var icon := TextureRect.new()
-	icon.custom_minimum_size = Vector2(96, 96)
+	icon.custom_minimum_size = Vector2(89,89)
 	icon.size_flags_vertical = SIZE_SHRINK_CENTER
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.texture = it.icon
-	head.add_child(icon)
+	plate.add_child(icon)
 
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 2)
 	col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	col.size_flags_horizontal = SIZE_EXPAND_FILL
 	head.add_child(col)
-	_add_line_to(col, it.display_name, 20, UIStyle.INK)
+	_add_line_to(col, it.display_name, 22, Ledger.Art.TEAL)
 	_add_line_to(col, "现价 ¥%d · 基准 ¥%d" % [GameState.sell_price(it), it.price], 16, UIStyle.PRICE)
 	var day: int = int(GameState.UNLOCK_DAY.get(it.id, 1))
 	if GameState.is_unlocked(it.id):
@@ -174,16 +198,16 @@ func _fill_detail() -> void:
 	else:
 		_add_line_to(col, "第 %d 天解锁，现在还做不到" % day, 13, UIStyle.DIM)
 
-	_add_sep()
-
-	# 工序链
-	_add_line("怎么做", 17, UIStyle.INK)
+	if not split:
+		_add_sep()
+	var method := _root.col(first, 4) if split else _detail
+	Ledger.status(_add_line_to(method, "怎么做", 17, UIStyle.INK))
 	var steps := StationLibrary.SNACKS.instructions(it.id) if StationLibrary.is_snack(it.id) else _steps(it)
 	if steps.is_empty():
-		_add_line("%s 直接从台面上出" % it.display_name, 15, UIStyle.INK)
+		_add_line_to(method, "%s 直接从台面上出" % it.display_name, 15, UIStyle.INK)
 	else:
 		for i in steps.size():
-			_add_line("%d. %s" % [i + 1, steps[i]], 14, UIStyle.INK)
+			_add_line_to(method, "%d. %s" % [i + 1, steps[i]], 14, UIStyle.INK)
 
 	_add_sep()
 
@@ -211,14 +235,11 @@ func _fill_detail() -> void:
 	_add_line("加工 %.1f 秒 · 单人含取送约 %.1f 秒" % [estimate.processing, estimate.time], 14, UIStyle.DIM)
 	if estimate.risk:
 		_add_line("需要看火 %d 次，记得及时起锅" % estimate.risk, 14, UIStyle.DANGER)
-
-
-	# 同一张图在气泡、小票、手持和图鉴里共用。列出常见的三种缩小尺寸。
 	_add_sep()
-	_add_line("认菜 · " + it.display_name, 15, UIStyle.DIM)
-	var sizes := _root.row(_detail, 22)
-	for side in [20, 28, 44]:
-		_root.icon(sizes, it.icon, float(side))
+	var sizes := _root.row(_detail,16)
+	_root.line(sizes,"认菜 · "+it.display_name,14,UIStyle.DIM)
+	for side in [20,28,44]:
+		_root.icon(sizes,it.icon,float(side))
 
 
 func _add_line(text: String, size: int, color: Color) -> Label:

@@ -9,6 +9,7 @@ var checks := 0
 var errors := 0
 var last := {}
 var ack := 0
+var ready_file := ""
 
 
 func _ready() -> void:
@@ -18,12 +19,18 @@ func _ready() -> void:
 			role = "host"
 		if arg == "--join":
 			role = "client"
+		if arg.begins_with("--room-id="):
+			var id := arg.get_slice("=",1)
+			if id.length()==32 and id.is_valid_hex_number(false):
+				ready_file = "res://.cache/test_room_"+id
 		if arg.begins_with("--port="):
 			port = int(arg.get_slice("=", 1))
 	if not SaveManager.data_root.begins_with("res://.cache/") or role.is_empty():
 		get_tree().quit(2)
 		return
 	SaveManager.path = SaveManager.data_root + "net_test_save.json"
+	RunMode.album.ensure()
+	RunMode.album.data.chef = 2 if role == "host" else 5
 	_trace("进程就绪")
 	Net.peer_joined.connect(func(_id): _trace("对方加入"))
 	Net.peer_left.connect(func(_id): _trace("对方退出"))
@@ -93,6 +100,7 @@ func _boot() -> void:
 func _link_kitchen() -> void:
 	sync = main.get_node("NetSync")
 	me = main.get_node("Player")
+	_check(me.get_node("ClayActor").chef_index == (2 if role == "host" else 5), "穿戴保留在本机")
 	me.set_physics_process(false)
 	main._spawn_cooldown = 1000
 
@@ -105,23 +113,54 @@ func _press(view: Node, text: String) -> bool:
 	return _check(false, text)
 
 
-## 全新档从主菜单真正建房和加入，走按钮与场景切换。两台机器都从空的隔离目录开始。
+## 两个进程有时相差十几秒才加载完成。仅在双进程自检中先确认客机在等房主、
+## 房主已开好房。实际连接仍走菜单和正常的连接时限。
+func _signal_ready() -> bool:
+	if ready_file.is_empty():
+		return true
+	var handle := FileAccess.open(ready_file+"_"+role,FileAccess.WRITE)
+	if not _check(handle!=null,"测试进程确认就绪"):
+		return false
+	handle.close()
+	_trace("等待另一端" if role=="client" else "新房已开放")
+	return true
+
+
+func _wait_for_peer(other: String) -> bool:
+	if ready_file.is_empty():
+		return true
+	return await _until(func(): return FileAccess.file_exists(ready_file+"_"+other),other+" 完成准备",55)
+
+
+## 两个无经营档的玩家通过第六关后，走主菜单按钮、建房和场景切换。
 func _fresh_room() -> void:
 	SaveManager.path = ""
 	Net.port = port
+	RunMode.campaign.load_progress()
+	_check(not RunMode.campaign.has_mode(6),"新档尚未开放双人模式")
+	for n in 6:
+		RunMode.campaign.finish(n,1,120.0)
 	var menu = load("res://scenes/main_menu.tscn").instantiate()
 	get_tree().root.add_child(menu)
 	get_tree().current_scene = menu
 	_check(SaveManager.list_saves().is_empty(), "本地无档")
-	menu._on_net()
+	if not _press(menu,"双人联机"):
+		return
 	await get_tree().process_frame
 	if role == "host":
 		if not _press(menu._overlay, "当房主 · 新开或继续"):
 			return
+		if not await _wait_for_peer("client"):
+			return
 		if not _press(menu._overlay, "新开一摊并开房"):
 			return
 	else:
+		if not _press(menu._overlay, "加入房间"):
+			return
 		menu._net_input.text = "127.0.0.1"
+		if not _signal_ready() or not await _wait_for_peer("host"):
+			return
+		_trace("点击加入")
 		if not _press(menu._overlay, "加入这场厨房"):
 			return
 	if not await _until(func(): return is_instance_valid(Net.kitchen) and get_tree().current_scene == Net.kitchen, "从菜单进入联机厨房", 18):
@@ -134,6 +173,8 @@ func _fresh_room() -> void:
 		Net.command_requested.connect(func(_peer, op, data):
 			if op == "case_done":
 				ack = int(data[0]))
+		if not _signal_ready():
+			return
 		await _until(func(): return ack == 1 and Net.peer_ids().size() == 1, "搭档从菜单加入了新档", 24)
 	else:
 		_check(Net.is_client() and Net.got_state and SaveManager.list_saves().is_empty(), "客机使用房主进度")
@@ -144,6 +185,8 @@ func _fresh_room() -> void:
 
 func _host() -> void:
 	GameState.day_index = 44
+	# 从旧版营业断点恢复，验证单张四拼交接和次日切换。
+	GameState.snap = {"t":120.0}
 	GameState.grant_all()
 	GameState.money = 10000
 	GameState.set_price(&"fries", 1.15)
@@ -173,6 +216,7 @@ func _host() -> void:
 	if not await _until(func(): return main.coop.openings == 1 and c.ticket.claim == peer and c.deals == 1, "踩开关、认领和让价"):
 		print("status ", c.ticket, " ", c.deals, " ", main.coop.pack(), " ", me.global_position, " ", sync.remotes.get(peer).target_pos if sync.remotes.has(peer) else "gone")
 		return
+	_check(sync.remotes[peer].visual.walking_sheet == RunMode.album.chef_sheet(5), "房主看到金牌主厨搭档")
 	_check(not main.coop.command(orders, 1, "claim", 44001), "队友认领不可覆盖")
 	_check(int(c.ticket.get("parts", {}).get("1", 0)) == peer and not main.coop.command(orders, 1, "claim", 44001, 1), "单份认领不可覆盖")
 	_check(not c.ticket.get("parts", {}).has("3") and main.coop.command(orders, 1, "claim", 44001, 2), "取消奶茶认领，房主单独接第二份薯条")
@@ -195,7 +239,7 @@ func _host() -> void:
 	if not await _until(func(): return ack == 2, "客机确认开窗"):
 		return
 	# 两边用玩家本身的蓄力、落点判定互传同一份土豆。
-	me.global_position = Vector2(672, 446)
+	me.global_position = main.delivery.global_position + Vector2(-3 * 64, 30)
 	var potato := StationLibrary.find_item(&"potato")
 	_check(GameState.take_stock(&"potato"), "拿出一份土豆")
 	GameState.pick(potato)
@@ -213,6 +257,7 @@ func _host() -> void:
 	if not await _until(func(): return ack == 5, "客机在打烊时再加入", 18):
 		return
 	_check(Net.peer_ids().size() == 1, "一个搭档")
+	_check(sync.remotes.values()[0].visual.chef_index == 5, "打烊重连保留穿戴")
 	var balance := GameState.money
 	GameState.set_price(&"fries", 0.9)
 	main._on_pricing_closed()
@@ -261,6 +306,7 @@ func _client() -> void:
 	if not await _until(func(): return main.orders.customers.size() == 1, "四菜整单"):
 		return
 	var c = main.orders.customers[0]
+	_check(sync.remotes[1].visual.tray_sheet == RunMode.album.chef_sheet(2,true), "搭档看到莓果甜心房主的端盘造型")
 	_check(me.get_node("SeatMark").seat == 2 and sync.remotes[1].get_node("SeatMark").seat == 1, "搭档看到相同号码")
 	_check(c.orders.size() == 4 and c.orders[0] == c.orders[2] and c.ticket.meal == "家宴", "重复菜和套餐")
 	_check(c.price_now() == last.cus[0].price and c.zone == 1 and c.patience > 0 and c.ticket.flavors.has("milk_tea"), "价格、口味、窗口")
@@ -355,6 +401,7 @@ func _client() -> void:
 		return
 	if not await _until(func(): return int(last.round) == Net.round_serial and sync._received >= 1, "同步新一局现场"):
 		return
+	_check(sync.remotes[1].visual.chef_index == 2, "跨天保留房主造型")
 	_check(main.opened_day == 45 and GameState.day_index == 45 and is_equal_approx(GameState.price_mul(&"fries"), 0.9), "第二天和新售价")
 	_check(GameState.money == balance and main.coop.passes == 0 and main.coop.remote_running and not Net.inputs_locked(), "钱袋与开门状态")
 	Net.request_command("case_done", [4])

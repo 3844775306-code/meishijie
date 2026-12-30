@@ -40,7 +40,7 @@ func setup(game) -> void:
 	_scroll = _sheet.scroll(_sheet.body)
 	var list := _sheet.col(_scroll, 7)
 	state = _sheet.line(list, "", 14, UIStyle.DIM)
-	for i in 4:
+	for i in main.orders.MAX_CUSTOMERS:
 		var group := GridContainer.new()
 		group.add_theme_constant_override("h_separation", 6)
 		group.add_theme_constant_override("v_separation", 4)
@@ -65,7 +65,7 @@ func setup(game) -> void:
 	waiting.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	waiting.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	waiting.mouse_filter = MOUSE_FILTER_IGNORE
-	waiting.add_theme_stylebox_override("normal", UIStyle.card(UIStyle.CARD, 22, UIStyle.GOLD, 3, 16))
+	waiting.add_theme_stylebox_override("normal", preload("res://ui/ledger_style.gd").sheet(16))
 	layer.add_child(waiting)
 	waiting.hide()
 	ScreenFit.changed.connect(_layout)
@@ -130,8 +130,8 @@ func _input(event: InputEvent) -> void:
 		toggle()
 	elif pop.visible and event.keycode == KEY_ESCAPE:
 		pop.hide()
-	elif pop.visible and event.keycode >= KEY_1 and event.keycode <= KEY_4:
-		claim(event.keycode - KEY_1)
+	elif pop.visible and event.keycode >= KEY_0 and event.keycode <= KEY_9:
+		claim(9 if event.keycode == KEY_0 else event.keycode - KEY_1)
 	else:
 		return
 	get_viewport().set_input_as_handled()
@@ -145,6 +145,7 @@ func _process(delta: float) -> void:
 	waiting.visible = Net.is_client() and coop.paused
 	if waiting.visible:
 		var reason := "房主正在采购，稍候…" if coop.remote_running else "今日打烊，等房主开下一天"
+		if main.shift_failed: reason = "今日未过关，等房主重试当天"
 		waiting.text = ("本次经营已结束" if GameState.failed else reason) + "\n\n" + coop.summary()
 	if main.snack_panel.visible or waiting.visible:
 		pop.hide()
@@ -167,8 +168,8 @@ func _process(delta: float) -> void:
 
 func _refresh() -> void:
 	state.text = "点整单或单独点菜认领，再点取消。合做奖励 ¥%d\n两人同时踩亮左右圆盘，开门 12 秒。" % coop.reward
-	var me_id := multiplayer.get_unique_id() if Net.is_online() else 1
-	for i in 4:
+	var me_id := Net.local_id() if Net.is_online() else 1
+	for i in main.orders.MAX_CUSTOMERS:
 		var b := tickets[i]
 		b.visible = i < main.orders.customers.size()
 		_groups[i].visible = b.visible
@@ -202,4 +203,4 @@ func _refresh() -> void:
 	if me:
 		status.text = "我出餐 %d 份  ·  参与 %d 单  ·  传递 %d 次" % [me.dishes, me.orders, me.passes]
 		if not ScreenFit.touch:
-			status.text += "\n按 1 到 4 认领整单，点客人本人可以让价。"
+			status.text += "\n按 1 到 9、0 认领第 1 至 10 单，点客人本人可以让价。"

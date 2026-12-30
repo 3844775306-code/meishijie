@@ -15,6 +15,7 @@ var _client_locked := false
 var _last_recipe := ""
 var _stamp := 0
 var _received := -1
+var _next_chef_send := 0
 var panel
 
 
@@ -87,7 +88,7 @@ func _mark_players(roster: Array) -> void:
 	if _seats == roster:
 		return
 	_seats = roster
-	var local := str(multiplayer.get_unique_id())
+	var local := str(Net.local_id())
 	SeatMark.write(player, 0)
 	if roster.size() <= 1:
 		return
@@ -144,10 +145,10 @@ func _pack() -> Dictionary:
 				c.extra.pack() if c.extra.lane or c.extra.second or c.extra.servings > 1 else {},
 				c.global_position, c._active_index(), c.burn_accum, c._wash_t, c.tray_item.serving if c.tray_item else {}]
 			st[String(c.name)] = row
-	var pl := {"1": [player.global_position.x, player.global_position.y, String(GameState.hand.id) if GameState.hand else "", GameState.hand.serving if GameState.hand else {}]}
+	var pl := {"1": [player.global_position.x, player.global_position.y, String(GameState.hand.id) if GameState.hand else "", GameState.hand.serving if GameState.hand else {}, player.get_node("ClayActor").chef_index]}
 	for id in remotes:
 		var rp = remotes[id]
-		pl[str(id)] = [rp.target_pos.x, rp.target_pos.y, String(rp.hand.id) if rp.hand else "", rp.hand.serving if rp.hand else {}]
+		pl[str(id)] = [rp.target_pos.x, rp.target_pos.y, String(rp.hand.id) if rp.hand else "", rp.hand.serving if rp.hand else {}, rp.visual.chef_index]
 	var cus := []
 	for c in main.orders.customers:
 		if not is_instance_valid(c) or not c.active:
@@ -162,16 +163,17 @@ func _pack() -> Dictionary:
 	for w in main.workers:
 		if w.visible:
 			staff.append([w.role, w.position, String(w._carry.id) if w._carry else "", w._carry.serving if w._carry else {}])
-	return {"seq": _stamp, "round": Net.round_serial, "day": GameState.day_index if main.running else main.opened_day,
+	return {"terrain":[main.voyage.t,main.voyage.reverse] if main.voyage else [],"seq": _stamp, "round": Net.round_serial, "day": GameState.day_index if main.running else main.opened_day,
 		"money": GameState.money, "plates": GameState.plates_clean, "clock": main.time_left,
-		"grace": main.grace_left, "line": main.orders.line.size(), "personal": main.orders.personal,
-		"running": main.running, "blocked": get_tree().paused or not main.running,
+		"grace": main.grace_left, "personal": main.orders.personal,
+		"running": main.running, "shift_failed": main.shift_failed, "blocked": get_tree().paused or not main.running,
 		"st": st, "pl": pl, "cus": cus, "stock": GameState.stock, "rating": GameState.rating,
 		"lv": GameState.station_levels, "trays": GameState.tray_count, "recipes": GameState.owned_recipes,
 		"owned": GameState.owned_stations, "staff": staff, "tips": GameState.day_tips,
 		"done": GameState.orders_done, "lost": GameState.orders_lost, "revenue": GameState.day_revenue,
 		"coop": main.coop.pack(), "snacks": main.snacks.pack(), "special": GameState.special_line(),
-		"forecast": GameState.life.headline(main.time_left), "outage": GameState.life.outage_left,
+		"forecast": RunMode.challenge.forecast if RunMode.challenge.co_op else (main.wave_caption if main.service_plan else GameState.life.headline(main.time_left)),
+		"joint": RunMode.challenge.joint, "wave": RunMode.challenge.wave, "duration": main.day_duration, "outage": GameState.life.outage_left,
 		"broken": GameState.life.breakdown, "xp": GameState.plan.xp, "failed": GameState.failed}
 
 
@@ -238,6 +240,12 @@ func _on_throw(peer: int, origin: Vector2, direction: Vector2, steps: int, hand_
 
 
 func _on_command(peer: int, op: String, data: Array) -> void:
+	# 造型绑定发送者，每间厨房只接受一次，准备阶段也能同步。
+	if op == "chef":
+		if data.size() == 1 and remotes.has(peer) and not remotes[peer].appearance_received:
+			remotes[peer].visual.set_chef(data[0])
+			remotes[peer].appearance_received = true
+		return
 	if not _allowed(peer):
 		return
 	if op in ["ping", "claim", "haggle"] and data.size() == 1:
@@ -266,6 +274,9 @@ func _on_snapshot(d: Dictionary) -> void:
 		return
 	if d.running and int(d.day) != main.opened_day:
 		return
+	if main.voyage and d.get("terrain",[]).size()==2:
+		main.voyage.reverse = d.terrain[1]
+		main.voyage.advance_to(d.terrain[0])
 	var first := _received < 0
 	if first or bool(d.running) != main.coop.remote_running:
 		if d.running:
@@ -291,6 +302,8 @@ func _on_snapshot(d: Dictionary) -> void:
 	GameState.life.breakdown = String(d.broken)
 	GameState.life.outage_left = float(d.outage)
 	GameState.failed = d.failed
+	main.shift_failed = d.get("shift_failed",false)
+	main.day_duration = float(d.get("duration",main.day_duration))
 	main.time_left = float(d.clock)
 	main.coop.restore(d.coop, not first and d.running and not d.blocked)
 	main.coop.remote_running = d.running
@@ -315,10 +328,14 @@ func _on_snapshot(d: Dictionary) -> void:
 		main._apply_windows()
 	main.get_node("Split").coop_open(main.coop.gate > 0)
 	main.grace_left = float(d.get("grace", 0))
-	main.orders.show_line(int(d.get("line", 0)))
 	main.orders.personal = int(d.get("personal", 0))
 	main.refresh_clock()
-	hud.set_special(d.special)
+	if RunMode.challenge.co_op:
+		hud.set_special("第 %d 波 · 送达 %d/20 · 合做 %d/2 · 零跑单"%[int(d.get("wave",0))+1,d.done,int(d.get("joint",0))])
+	elif main.voyage:
+		hud.set_special("%s · 送达 %d · 跑单 %d" % [main.voyage.spec.title,d.done,d.lost])
+	else:
+		hud.set_special(d.special)
 	hud.set_forecast(d.forecast)
 	for st in stations.get_children():
 		if st is Station:
@@ -341,13 +358,21 @@ func _on_snapshot(d: Dictionary) -> void:
 			remotes.erase(id)
 	for key in d.pl:
 		var id := int(key)
-		if id == multiplayer.get_unique_id():
+		var row: Array = d.pl[key]
+		var look := RunMode.album.chef_index(row[4]) if row.size() > 4 else 0
+		if id == Net.local_id():
+			# 旧房主只发四列。新房主若尚未收到穿戴，低频重试，断线也能恢复。
+			var mine: int = player.get_node("ClayActor").chef_index
+			if row.size() > 4 and look != mine and Time.get_ticks_msec() >= _next_chef_send:
+				Net.request_command("chef", [mine])
+				_next_chef_send = Time.get_ticks_msec() + 2000
 			continue
 		if not remotes.has(id):
 			_spawn_remote(id, "房主" if id == 1 else "")
 		var rp = remotes[id]
-		rp.set_remote_pos(Vector2(float(d.pl[key][0]), float(d.pl[key][1])))
-		rp.set_hand(StationLibrary.portion(StringName(d.pl[key][2]), d.pl[key][3]))
+		rp.visual.set_chef(look)
+		rp.set_remote_pos(Vector2(float(row[0]), float(row[1])))
+		rp.set_hand(StationLibrary.portion(StringName(row[2]), row[3]))
 	_mark_players(d.pl.keys())
 	_sync_ghosts(d.cus)
 
@@ -375,7 +400,7 @@ func _sync_ghosts(list: Array) -> void:
 				items.append(StationLibrary.find_item(StringName(raw)))
 			g.zone = int(row.zone)
 			g.setup(items, row.pos, 44, true)
-		g.set_meta("tp", row.pos)
+		g.global_position = row.pos
 		g.set_ticket(row.ticket)
 		g.pay_mul = float(row.mul)
 		g.deals = int(row.deals)
@@ -389,8 +414,6 @@ func _sync_ghosts(list: Array) -> void:
 
 func _animate_ghosts(delta: float) -> void:
 	for g in _ghosts:
-		var tp: Vector2 = g.get_meta("tp", g.global_position)
-		g.global_position = g.global_position.lerp(tp, clampf(delta * 12.0, 0.0, 1.0))
 		g._animate_gait(delta)
 
 

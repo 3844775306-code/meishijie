@@ -4,10 +4,10 @@ extends Node
 
 const BG := Color("f7ecdd")          # 奶油底
 const BG_SOFT := Color("efe1cd")     # 次级面
-const CARD := Color("fffaf1")        # 卡片（牛奶白）
-const CARD_EDGE := Color("e3cfb2")   # 卡片描边（焦糖边）
-const INK := Color("4b3524")         # 主文字（可可棕）
-const DIM := Color("74614f")         # 次要文字
+const CARD := Color("fff9e7")        # 卡片（牛奶白）
+const CARD_EDGE := Color("c58e4e")   # 卡片描边（焦糖边）
+const INK := Color("572810")         # 主文字（可可棕）
+const DIM := Color("805033")         # 次要文字
 const PRICE := Color("8a4e0d")       # 小号价格
 const READY := Color("276242")       # 深底白字的完成标
 const DANGER := Color("9d342f")      # 火候与错误文字
@@ -44,11 +44,19 @@ func build_theme() -> Theme:
 		ThemeDB.fallback_font = cjk
 	t.set_color("font_color", "Label", INK)
 
-	# --- Button：圆角卡片 + hover 变金 ---
-	t.set_stylebox("normal", "Button", card(CARD, 14, CARD_EDGE, 1, 10))
-	t.set_stylebox("hover", "Button", card(CARD, 14, GOLD, 2, 10))
-	t.set_stylebox("pressed", "Button", card(BG_SOFT, 14, GOLD, 2, 10))
-	t.set_stylebox("disabled", "Button", card(BG_SOFT, 14, CARD_EDGE.darkened(0.1), 1, 10))
+	# 未单独着色的控件也使用绘卷的蜜色按钮与纸卡。
+	var art = load("res://ui/journey_style.gd")
+	for state in ["normal","hover","pressed","hover_pressed","disabled"]:
+		var tint := Color.WHITE
+		if state == "hover":
+			tint = Color(1.08,1.08,1.08)
+		elif state == "disabled":
+			tint = Color("c9c5b9")
+		elif "pressed" in state:
+			tint = Color("e6c39c")
+		var base: StyleBox = art.tile(art.HONEY, tint)
+		base.set_content_margin_all(6)
+		t.set_stylebox(state, "Button", base)
 	for kind in ["Button", "CheckButton", "HSlider", "LineEdit", "OptionButton"]:
 		t.set_stylebox("focus", kind, focus_ring())
 	t.set_color("font_color", "Button", INK)
@@ -84,8 +92,10 @@ func build_theme() -> Theme:
 	t.set_stylebox("grabber_area_highlight", "HSlider", walked)
 
 	# --- Panel / PanelContainer ---
-	t.set_stylebox("panel", "Panel", card(CARD, 16, CARD_EDGE, 1))
-	t.set_stylebox("panel", "PanelContainer", card(CARD, 20, CARD_EDGE, 1, 18))
+	t.set_stylebox("panel", "Panel", art.tile(art.PAPER))
+	var paper: StyleBox = art.tile(art.PAPER)
+	paper.set_content_margin_all(18)
+	t.set_stylebox("panel", "PanelContainer", paper)
 	return t
 
 

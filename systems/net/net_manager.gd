@@ -144,6 +144,9 @@ func join_room(ip := "127.0.0.1", p := DEFAULT_PORT) -> bool:
 
 
 func leave_room() -> void:
+	if relay:
+		relay = false
+		RunMode.arena.leave()
 	set_process(false)
 	for pair in [[multiplayer.peer_connected, _on_peer_connected], [multiplayer.peer_disconnected, _on_peer_disconnected],
 			[multiplayer.connected_to_server, _on_connected], [multiplayer.connection_failed, _on_conn_failed],
@@ -165,12 +168,12 @@ func leave_room() -> void:
 func _on_peer_connected(id: int) -> void:
 	peer_joined.emit(id)
 	# 新来的先给它一份满的：房主这个档的全套状态（钱、天数、菜单、升级、台子摆放）+ 口令
-	rpc_id(id, "rpc_hello", port)
+	_route(id, "hello", [port])
 	sync_state(id)
 
 
 func sync_state(id: int) -> void:
-	rpc_id(id, "rpc_state", JSON.stringify(GameState.to_dict()), round_serial)
+	_route(id, "state", [JSON.stringify(GameState.to_dict()), round_serial])
 
 
 func _on_peer_disconnected(id: int) -> void:
@@ -207,7 +210,7 @@ func _process(delta: float) -> void:
 			var hand := ""
 			if GameState.hand:
 				hand = String(GameState.hand.id)
-			rpc_id(1, "rpc_pose", pl.global_position.x, pl.global_position.y, hand)
+			_route(1, "pose", [pl.global_position.x, pl.global_position.y, hand])
 
 
 func _local_player() -> Node2D:
@@ -227,24 +230,24 @@ func inputs_locked() -> bool:
 func request_interact(station_name: String, hand_id: String) -> void:
 	if not is_client() or inputs_locked():
 		return
-	rpc_id(1, "rpc_interact", station_name, hand_id)
+	_route(1, "interact", [station_name, hand_id])
 
 
 ## 客户端松手投掷：落点 / 废料 / 接住都在房主端算，这边只上报
 func request_throw(from: Vector2, dir: Vector2, steps: int, hand_id: String) -> void:
 	if not is_client() or inputs_locked():
 		return
-	rpc_id(1, "rpc_throw", from.x, from.y, dir.x, dir.y, steps, hand_id)
+	_route(1, "throw", [from.x, from.y, dir.x, dir.y, steps, hand_id])
 
 
 ## 房主把这一帧的整包状态发下去
 func due() -> bool:
-	return is_host() and _snap_t <= 0.0 and not multiplayer.get_peers().is_empty()
+	return is_host() and _snap_t <= 0.0 and not _peers().is_empty()
 
 
 func request_command(op: String, data: Array) -> void:
 	if is_client() and got_state:
-		rpc_id(1, "rpc_command", op, data)
+		_route(1, "command", [op, data])
 	elif is_host():
 		command_requested.emit(1, op, data)
 
@@ -252,7 +255,7 @@ func request_command(op: String, data: Array) -> void:
 @rpc("any_peer", "reliable")
 func rpc_command(op: String, data: Array) -> void:
 	if is_host():
-		command_requested.emit(multiplayer.get_remote_sender_id(), op, data)
+		command_requested.emit((2 if relay else multiplayer.get_remote_sender_id()), op, data)
 
 
 func broadcast_snapshot(data: Dictionary) -> void:
@@ -264,13 +267,13 @@ func broadcast_snapshot(data: Dictionary) -> void:
 	# 多菜、摊位和工位的完整状态大于单个 UDP 包，压缩后走独立的可靠通道。
 	var raw := var_to_bytes(data)
 	var payload := raw.compress(FileAccess.COMPRESSION_ZSTD)
-	for id in multiplayer.get_peers():
-		rpc_id(id, "rpc_snapshot", payload, raw.size())
+	for id in _peers():
+		_route(id, "snapshot", [payload, raw.size()])
 
 
 func hand_to(peer_id: int, item_id: String, serving: Dictionary = {}) -> void:
-	if is_host() and multiplayer.get_peers().has(peer_id):
-		rpc_id(peer_id, "rpc_hand", item_id, serving)
+	if is_host() and _peers().has(peer_id):
+		_route(peer_id, "hand", [item_id, serving])
 
 
 # ---------------------------------------------------------------- RPC
@@ -307,14 +310,14 @@ func rpc_state(raw: String, serial: int) -> void:
 func rpc_interact(station_name: String, hand_id: String) -> void:
 	if not is_host():
 		return
-	interact_requested.emit(station_name, hand_id, multiplayer.get_remote_sender_id())
+	interact_requested.emit(station_name, hand_id, (2 if relay else multiplayer.get_remote_sender_id()))
 
 
 @rpc("any_peer", "reliable")
 func rpc_throw(fx: float, fy: float, dx: float, dy: float, steps: int, hand_id: String) -> void:
 	if not is_host():
 		return
-	throw_requested.emit(multiplayer.get_remote_sender_id(),
+	throw_requested.emit((2 if relay else multiplayer.get_remote_sender_id()),
 		Vector2(fx, fy), Vector2(dx, dy), steps, hand_id)
 
 
@@ -322,7 +325,7 @@ func rpc_throw(fx: float, fy: float, dx: float, dy: float, steps: int, hand_id: 
 func rpc_pose(x: float, y: float, hand_id: String) -> void:
 	if not is_host():
 		return
-	var id := multiplayer.get_remote_sender_id()
+	var id := (2 if relay else multiplayer.get_remote_sender_id())
 	_pending[id] = [x, y, hand_id]
 
 
@@ -349,4 +352,61 @@ func take_pose(id: int) -> Array:
 
 
 func peer_ids() -> Array:
-	return multiplayer.get_peers() if is_host() else []
+	return _peers() if is_host() else []
+
+var relay := false
+
+func local_id() -> int:
+	return (2 if is_client() else 1) if relay else multiplayer.get_unique_id()
+
+func _peers() -> PackedInt32Array:
+	return PackedInt32Array([2]) if relay and is_host() else multiplayer.get_peers()
+
+func _route(id: int, op: String, args: Array) -> void:
+	if not relay:
+		Callable(self,"rpc_id").callv([id,"rpc_"+op]+args)
+		return
+	if op == "hello":
+		return
+	if op == "snapshot":
+		args[0] = Marshalls.raw_to_base64(args[0])
+	RunMode.arena.send("relay",{"a":[op]+args})
+
+func receive(a: Array) -> void:
+	if not relay or a.is_empty():
+		return
+	var op = a.pop_front()
+	if is_client():
+		if op=="finish" and a.size() in [3,6] and RunMode.challenge.mode=="tour" and is_instance_valid(kitchen) and not RunMode.challenge.ended:
+			if a[0] is float and a[1] is float and a[2] is float:
+				GameState.orders_done = int(a[0])
+				GameState.orders_lost = int(a[1])
+				RunMode.challenge.elapsed = a[2]
+				if a.size()==6 and a[3] is float and a[4] is float and a[5] is Dictionary:
+					RunMode.challenge.joint = int(a[3])
+					RunMode.challenge.fast = int(a[4])
+					RunMode.challenge.reason = str(a[5].get("message","")).left(60)
+					RunMode.challenge.relay_passes = int(a[5].get("passes",0))
+					RunMode.challenge.double_windows = int(a[5].get("windows",0))
+				RunMode.challenge.settle(kitchen)
+		elif op=="state" and a.size()==2 and a[0] is String and a[1] is float:
+			rpc_state(a[0],int(a[1]))
+		elif op=="hand" and a.size()==2 and a[0] is String and a[1] is Dictionary:
+			rpc_hand(a[0],a[1])
+		elif op=="snapshot" and a.size()==2 and a[0] is String and a[1] is float:
+			rpc_snapshot(Marshalls.base64_to_raw(a[0]),int(a[1]))
+	elif is_host():
+		if op=="command" and a.size()==2 and a[0] is String and a[1] is Array:
+			for v in a[1]:
+				if not (v is String or v is float):
+					return
+			rpc_command(a[0],a[1])
+		elif op=="interact" and a.size()==2 and a[0] is String and a[1] is String:
+			rpc_interact(a[0],a[1])
+		elif op=="pose" and a.size()==3 and a[0] is float and a[1] is float and a[2] is String:
+			rpc_pose(a[0],a[1],a[2])
+		elif op=="throw" and a.size()==6 and a[5] is String:
+			for i in 5:
+				if not a[i] is float or absf(a[i])>5000:
+					return
+			rpc_throw(a[0],a[1],a[2],a[3],int(a[4]),a[5])

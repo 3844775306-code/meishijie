@@ -1,5 +1,5 @@
 extends Control
-## 触屏那两个圆盘的盘面：落地投影 + 径向渐变盘面 + 一圈盘沿 + 刻度。
+## 触屏那两个圆盘的盘面：落地投影 + 半透明盘面 + 一圈盘沿 + 刻度。
 ## 之前是两块半透明白圆贴片扣在木地板上，没边没厚度，看着像地上的一滩水渍；
 ## 现在至少能看出是"一块嵌在地板上的实体圆盘"。
 ## mode 0 = 左下走路摇杆（中央凹槽 + 四向箭头），mode 1 = 右下投掷轮盘（距离环 + 八向刻度）。
@@ -24,13 +24,12 @@ func _draw() -> void:
 	draw_circle(c + Vector2(0, 4), r + 1.0, Color(0.28, 0.18, 0.10, 0.09))
 	draw_circle(c + Vector2(0, 3), r, Color(0.28, 0.18, 0.10, 0.10))
 
-	# 盘面：边缘略暗、中心最亮，16 圈近似径向渐变；半透明让底下的地板透出来一点
-	var face := Color(1.0, 0.98, 0.94) if mode == 1 else Color(1.0, 0.975, 0.93)
-	var rim := face.darkened(0.10)
-	var alpha := 0.93 if mode == 1 else 0.86
-	for i in 16:
-		var t := float(i) / 15.0
-		draw_circle(c, r * (1.0 - t) + 1.0, Color(face.lerp(rim, t), alpha))
+	# 一层半透明盘面，保留地板纹理。
+	var face := Color("ffedc5") if mode == 1 else Color("ffe5aa")
+	var rim := Color("d89045")
+	var alpha := 0.86 if mode == 1 else 0.55
+	draw_circle(c,r,Color(face,alpha),true,-1,true)
+	draw_arc(c,r-6,0,TAU,96,Color(rim,.45),3,true)
 
 	# 盘沿：外圈一道深棕，内圈一道细高光，边缘就硬了，不再和地板糊在一起
 	draw_arc(c, r - 0.6, 0.0, TAU, 128, Color(0.52, 0.39, 0.27, 0.55), 2.2, true)

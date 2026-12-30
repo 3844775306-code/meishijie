@@ -1,5 +1,5 @@
 extends Node2D
-## 联机里"别人家的厨师"。只做三件事：跟着远端位置平滑走、头顶挂名字、手里拿着他正在拿的东西。
+## 联机里"别人家的厨师"。穿戴、走动、名字和手持物按玩家分别显示。
 ## 在房主那边它还会被塞进 watchers 组 —— 也就是说**对方的厨师站在灶边，锅就不算没人看**。
 
 var peer_id := 0
@@ -7,12 +7,14 @@ var hand: ItemDef = null
 var target_pos := Vector2.ZERO
 
 var tag: Label
+var visual := preload("res://actors/clay_actor.gd").new()
+var appearance_received := false
 
 
 func setup(id: int, who: String) -> void:
 	peer_id = id
 	target_pos = position
-	add_child(preload("res://actors/clay_actor.gd").new())
+	add_child(visual)
 	tag = Label.new()
 	tag.text = who
 	tag.size = Vector2(140, 22)
