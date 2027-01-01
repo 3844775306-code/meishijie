@@ -83,14 +83,13 @@ func _verify() -> void:
 			quit(1)
 			return
 		if n==9:
-			campaign.arrangement.move_pod = true
-			campaign.arrangement.select(campaign.arrangement.preview.first_pod+1)
-			campaign._edit_action("rotate")
-			if campaign.arrangement.value.pods[0][2]!=0 or campaign.launch.disabled:
-				printerr("PACK FAIL lotus rotation")
+			var fixed: Dictionary = campaign.arrangement.value.duplicate(true)
+			campaign._pointer(1,true,Vector2(734,390))
+			campaign._pointer(1,false,Vector2(800,390))
+			if campaign.arrangement.value!=fixed or campaign.launch.disabled or campaign.deck.editor!=null:
+				printerr("PACK FAIL preview must be read-only")
 				quit(1)
 				return
-			campaign._edit_action("undo")
 		campaign.profile.finish(n,2,150)
 	campaign._launch(false)
 	if not await _first_order(campaign,["rice_raw","s0","s0","s1","chicken_raw","s1","s1","s2","head"]):
@@ -219,7 +218,7 @@ func _verify() -> void:
 		printerr("PACK FAIL sandbox save")
 		quit(1)
 		return
-	print("PACK OK  campaign=1,10-36  font=ok  rotation=ok  transfer=ok  last=double_burger  meals=6  orders=50  warming=ok  dishes=28  first order=fries  stock=", game.stock_of(&"potato"), "  cash=", game.money, "  save=ok")
+	print("PACK OK  campaign=1,10-36  font=ok  fixed_preview=ok  transfer=ok  last=double_burger  meals=6  orders=50  warming=ok  dishes=28  first order=fries  stock=", game.stock_of(&"potato"), "  cash=", game.money, "  save=ok")
 	kitchen.queue_free()
 	await process_frame
 	mixer.stop_all()

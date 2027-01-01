@@ -45,6 +45,71 @@ var first_error := ""
 var first_error_meal := -1
 var patience_bonus := 0.0
 var extended := 0.0
+var sales := 0
+var tips := 0
+var rewards := 0
+var combo := 0
+var base := 0
+var quota := 0
+var silver := 0
+var gold := 0
+var ceiling := 0
+var audit := []
+var challenge_broken := false
+var level := 0
+
+
+func earned() -> int:
+	return sales+tips+rewards
+
+
+func settled() -> int:
+	return served+missed
+
+
+func price(menu: Array) -> int:
+	var sum := 0
+	for id in menu:
+		var item := StationLibrary.find_item(id)
+		if item: sum += item.price
+	return sum
+
+
+func quote() -> void:
+	base = 0
+	ceiling = 0
+	var count := 0
+	for i in range(wave,stage.phases.size()):
+		for entry in rush.batches[i].slice(1):
+			var amount := price(Array(String(entry[1]).split(" ")))
+			count += 1
+			base += amount
+			ceiling += amount + GameState.speedy_tip(amount) + GameState.streak_reward(count)
+	quota = maxi(1,roundi(base*Book.percent(level)/100.0))
+	# 从原通关线到完美出餐上限分档，保留追分余地，不按固定倍数抬高后期目标。
+	silver = quota + maxi(1,roundi((ceiling-quota)*0.40))
+	gold = quota + maxi(2,roundi((ceiling-quota)*0.75))
+
+
+func wrong() -> void:
+	errors += 1
+	combo = 0
+	mistake("送错订单")
+	if stage.goal in ["right","station","mist"] or (stage.goal=="sorting" and final_wave()):
+		challenge_broken = true
+
+
+func record(t: Dictionary, delivered: bool, quick: bool) -> void:
+	audit.append([t.number,snappedf(now,0.001),int(quick),snappedf(t.get("born",t.until-t.wait),0.001),int(delivered),errors])
+	if not delivered:
+		combo = 0
+		return
+	var bill := price(t.menu)
+	combo += 1
+	sales += bill
+	if quick: tips += GameState.speedy_tip(bill)
+	rewards += GameState.streak_reward(combo)
+
 
 
 func mistake(reason: String) -> void:
@@ -75,6 +140,7 @@ func drill(which: int) -> void:
 	rush.batches[wave] = selected
 	total = row.size
 	stage.orders = total
+	quote()
 	stage.seconds = ceili(selected.back()[0])+int(stage.patience)+16
 
 
@@ -83,6 +149,8 @@ func setup(index: int, variant := 0) -> void:
 	stage = Book.STAGES[index]
 	rush.build(index,stage,variant)
 	total = Book.count_orders(index)
+	level = index
+	quote()
 
 
 func next_wave() -> void:
@@ -127,15 +195,26 @@ func _seat(port: String) -> int:
 	return 0
 
 
+# 天色和表盘共用出单进度。满座、等清台和换景都不能把时钟拨回去。
+func service_minutes() -> float:
+	if not rush.meals: return 420.0
+	var i := maxi(0,meal)
+	var here: Dictionary = rush.meals[i]
+	var elapsed: float = (arrival_pause if arrival_pause>=0 else now)-batch_start-here.start
+	var end: float = rush.batches[here.phase].back()[0]+5.0
+	var target := minf(1320.0,here.minute+120.0)
+	if i+1<rush.meals.size():
+		var upcoming: Dictionary = rush.meals[i+1]
+		end = upcoming.start
+		target = upcoming.minute
+	return lerpf(here.minute,target,clampf(elapsed/maxf(.01,end-here.start),0,1))
+
+
 func next_meal_in() -> float:
 	if meal+1>=rush.meals.size():
 		return INF
 	var clock := arrival_pause if arrival_pause>=0.0 else now
 	return maxf(0.0,batch_start+rush.meals[meal+1].start-clock)
-
-
-func left() -> float:
-	return maxf(0.0,stage.seconds-now)
 
 
 func arrivals_due(ports: Array) -> void:
@@ -178,7 +257,7 @@ func fail(reason: String) -> void:
 		mistake(reason)
 
 
-func expire(context: String) -> void:
+func expire() -> void:
 	for i in range(live.size()-1,-1,-1):
 		var ticket: Dictionary = live[i]
 		if ticket.until<=now:
@@ -186,10 +265,9 @@ func expire(context: String) -> void:
 			if first_error.is_empty() and rush.meals:
 				first_error_meal = ticket.meal
 				first_error = "%s第 %d 单超时"%[rush.meals[ticket.meal].title,ticket.number]
-			fail("第 %d 单 · %s还差%s。%s"%[ticket.number,Book.name_of(ticket.port),Book.name_of(ticket.need[0]),context])
+			record(ticket,false,false)
+			if pair_limit(ticket)>0 and ticket.pieces>1: challenge_broken = true
 			live.remove_at(i)
-		elif ticket.first>=0 and pair_limit(ticket) and now-ticket.first>pair_limit(ticket):
-			fail("第 %d 单首末份相隔超过 %d 秒。先备齐，再换手连送。"%[ticket.number,pair_limit(ticket)])
 
 
 func pair_limit(ticket: Dictionary = {}) -> int:
@@ -225,15 +303,13 @@ func deliver(port: String, food: String, transferred: bool, number := 0) -> bool
 		if number and not wants(port,food).is_empty():
 			last_result = "同一扇窗的另一位顾客点了"+dish
 			return false
+		wrong()
 		last_result = "这扇窗还没有人点"+dish
 		for other in live:
 			if other.port!=port and other.need.has(food):
-				errors += 1
-				mistake("送错窗口")
 				last_result = dish+"请送到"+Book.name_of(other.port)
-				if stage.goal in ["right","station","mist"] or (stage.goal=="sorting" and final_wave()):
-					fail("送错窗口 · "+last_result)
 				break
+		last_result += " · 连击中断"
 		return false
 	if transferred:
 		relayed += 1
@@ -244,6 +320,8 @@ func deliver(port: String, food: String, transferred: bool, number := 0) -> bool
 			t.first = now
 		last_result = "已送"+dish+"，还差"+Book.name_of(t.need[0])
 		return true
+	if t.pieces>1 and pair_limit(t)>0 and now-t.first>pair_limit(t):
+		challenge_broken = true
 	if t.pieces==2 and now-t.first<=maxi(8,pair_limit()):
 		paired += 1
 	if t.pieces==3 and now-t.first<=12.0:
@@ -270,13 +348,15 @@ func deliver(port: String, food: String, transferred: bool, number := 0) -> bool
 		fresh_done += 1
 		if quick:
 			fresh += 1
+	var before := earned()
+	record(t,true,quick)
 	receipts.append([t.number,snappedf(now,0.001),int(quick),snappedf(t.get("born",t.until-t.wait),0.001),t.menu])
 	if extended>0:
 		for other in live:
 			if other!=t: other.until = minf(now+other.wait,other.until+extended)
 	served += 1
 	live.erase(t)
-	last_result = ("快单" if quick else "送达")+" · "+Book.name_of(port)
+	last_result = ("快单" if quick else "送达")+" +¥%d · %d 连"%[earned()-before,combo]
 	return true
 
 
@@ -284,14 +364,14 @@ func burn() -> void:
 	burned += 1
 	mistake("烧焦")
 	if stage.goal in ["golden","combo","banquet","double"] or (stage.goal=="turn" and final_wave()):
-		fail("食物烧焦了。绿条亮起后，先取出再去拿料。")
+		challenge_broken = true
 
 
 func discard() -> void:
 	trashed += 1
 	mistake("丢弃食物")
 	if stage.goal in ["tidy","snow_fast"]:
-		fail("丢弃了食物。可把多做的一份暂存在托盘。")
+		challenge_broken = true
 
 
 func final_wave() -> bool:
@@ -379,13 +459,25 @@ func objective() -> String:
 
 
 func finish() -> void:
-	if served!=total or missed>0:
-		fail("还有订单没有交齐")
-	if goal_count()<target():
-		fail("餐品已交齐，仍需"+stage.task)
+	if settled()!=total or not live.is_empty(): return
+	if earned()<quota:
+		fail("营业额还差 ¥%d · 半程内上齐有小费，每 5 连有赏钱"%(quota-earned()))
+
+
+func bonus_star() -> bool:
+	return not challenge_broken and goal_count()>=target()
+
+
+func quick_goal() -> int:
+	return ceili(total*0.75)
+
+
+func projected_stars() -> int:
+	if failure or earned()<quota: return 0
+	if earned()<silver or not bonus_star(): return 1
+	if earned()<gold or fast<quick_goal(): return 2
+	return 3
 
 
 func stars() -> int:
-	if failure or served!=total or goal_count()<target():
-		return 0
-	return 1+int(burned+trashed+errors==0)+int(fast*4>=total*3)
+	return projected_stars() if settled()==total else 0

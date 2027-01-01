@@ -3,6 +3,8 @@ extends Node2D
 const GRID := preload("res://scenes/islands.gd")
 const PALMS := preload("res://assets/textures/clay/palms.gd")
 var chef_index := -1
+var _idle_time := 0.0
+var _gesture_turn := 0
 var walking_sheet: Texture2D
 var tray_sheet: Texture2D
 const MODEL := Vector2(144, 180)
@@ -109,6 +111,15 @@ func _process(delta: float) -> void:
 				pose = 13
 			elif not walking and actor.mood == &"upset":
 				pose = 14
+	_gesture_turn = 0
+	if not staff and not item and not walking and pose in [10,11] and not Settings.low_motion:
+		_idle_time += delta
+		var gesture := RunMode.album.gesture(chef_index,_idle_time)
+		if gesture[0]!=10:
+			pose = gesture[0]
+			_gesture_turn = gesture[1]
+	else:
+		_idle_time = 0
 	held = item
 	if not staff:
 		sheet = tray_sheet if held else walking_sheet
@@ -124,7 +135,7 @@ func _process(delta: float) -> void:
 		ring.z_as_relative = false
 		ring.z_index = z_index - 1
 	# 站定时复用上一帧的绘制命令，托盘上换菜或取菜时立即刷新。
-	var frame_key := pose + 16 * angle + (128 if held else 0)
+	var frame_key := pose + 16 * posmod(angle+_gesture_turn,8) + (128 if held else 0)
 	var icon := held.icon if held else null
 	if frame_key != _drawn_pose or icon != _drawn_icon or _food_at != _drawn_at:
 		_drawn_pose = frame_key
@@ -140,7 +151,7 @@ func _draw() -> void:
 	if back:
 		_food()
 	var size := Vector2(80, 100) if role >= 0 else Vector2(112, 140)
-	var row := angle + (8 if held and role >= 0 else 0)
+	var row := posmod(angle+_gesture_turn,8) + (8 if held and role >= 0 else 0)
 	draw_texture_rect_region(sheet, Rect2(-FOOT * _scale, MODEL * _scale), Rect2(Vector2(pose, row) * size, size))
 	if not back:
 		_food()

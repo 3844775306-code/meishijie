@@ -28,6 +28,7 @@ func load_progress() -> void:
 					var current: bool = previous.get("rush",false)==true
 					records[key] = {"stars":clampi(int(r.stars),1,3),
 						"best":maxf(0.0,r.best) if current else 0.0,
+						"revenue":maxi(0,int(r.get("revenue",0))),
 						"short_best":maxf(0.0,r.get("short_best",0.0) if current else r.best),
 						"clears":maxi(0,int(r.get("clears",0)))}
 		if previous.get("layouts") is Dictionary:
@@ -78,7 +79,7 @@ func next_stage() -> int:
 	return Book.STAGES.size()-1
 
 
-func finish(index: int, stars: int, seconds: float) -> String:
+func finish(index: int, stars: int, seconds: float, earned := 0) -> String:
 	if not can_open(index):
 		return ""
 	var key: String = Book.STAGES[index].id
@@ -88,6 +89,7 @@ func finish(index: int, stars: int, seconds: float) -> String:
 		award = GATES.get(index+1,"")
 	var best: float = old.get("best",0.0)
 	records[key] = {"stars":maxi(old.get("stars",0),clampi(stars,1,3)),
+		"revenue":maxi(earned,int(old.get("revenue",0))),
 		"best":minf(best if best>0 else INF,snappedf(seconds,0.01)),
 		"short_best":old.get("short_best",0.0),"clears":int(old.get("clears",0))+1}
 	selected = next_stage()

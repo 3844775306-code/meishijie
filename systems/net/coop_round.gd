@@ -17,6 +17,8 @@ var openings := 0
 var closed := -1
 var paused := false
 var remote_running := true
+var handoffs := {}
+var lesson := 0.0
 
 
 func register(id: int) -> Dictionary:
@@ -86,11 +88,17 @@ func command(orders, id: int, op: String, value: int, part := -1) -> bool:
 	return false
 
 
-func contribution(guest) -> void:
+func contribution(guest, item: ItemDef = null) -> void:
 	if not Net.is_host() or actor <= 0:
 		return
 	register(actor).dishes += 1
+	guest.ticket["server"] = actor
 	var hands: Array = guest.ticket.get("hands", [])
+	if handoffs.has(actor):
+		var pass_info: Array = handoffs[actor]
+		handoffs.erase(actor)
+		if item and item.id==pass_info[1] and RunMode.challenge.elapsed<=pass_info[2]:
+			if not hands.has(pass_info[0]): hands.append(pass_info[0])
 	if not hands.has(actor):
 		hands.append(actor)
 	guest.ticket["hands"] = hands
@@ -105,6 +113,12 @@ func finish(guest, served: bool) -> int:
 	var hands: Array = guest.ticket.get("hands", [])
 	for id in hands:
 		register(int(id)).orders += 1
+	if RunMode.challenge.co_op:
+		if guest.ticket.get("assisted",false):
+			reward += 10
+			ping_text = "合力出餐 +¥10 · 累计 ¥%d"%reward
+			ping_left = 2.5
+		return 0 # 挑战的营业额已由 StreetRound 统一结算。
 	if hands.size() < 2:
 		return 0
 	streak += 1
@@ -115,7 +129,10 @@ func finish(guest, served: bool) -> int:
 	return prize
 
 
-func passed(from_id: int, to_id: int) -> void:
+func passed(from_id: int, to_id: int, item: ItemDef = null) -> void:
+	handoffs.erase(from_id)
+	if item and RunMode.challenge.co_op:
+		handoffs[to_id] = [from_id,item.id,RunMode.challenge.elapsed+10.0]
 	register(from_id).passes += 1
 	passes += 1
 	ping_text = "%s 传给 %s" % [register(from_id).name, register(to_id).name]
@@ -158,7 +175,7 @@ func tick(main, remotes: Dictionary, delta: float) -> void:
 func pack() -> Dictionary:
 	return {"members": members.duplicate(true), "streak": streak, "reward": reward, "passes": passes,
 		"ping": ping_text, "left": ping_left, "gate": gate, "cooldown": cooldown, "switch": plates.duplicate(),
-		"closed": closed, "opens": openings}
+		"closed": closed, "opens": openings, "lesson":lesson}
 
 
 func restore(data: Dictionary, play_cues := false) -> void:
@@ -181,6 +198,7 @@ func restore(data: Dictionary, play_cues := false) -> void:
 	plates = data.get("switch", [false, false]).duplicate()
 	closed = int(data.get("closed", -1))
 	openings = int(data.get("opens", 0))
+	lesson = float(data.get("lesson",0))
 
 
 func summary() -> String:

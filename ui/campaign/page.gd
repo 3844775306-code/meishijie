@@ -69,6 +69,8 @@ func text(parent: Control, caption: String, area: Rect2, fs := 23, color := INK,
 		while wanted>14 and font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,wanted).x>area.size.x-1:
 			wanted -= 1
 	l.add_theme_font_size_override("font_size",wanted)
+	if not wrap and color==Art.CREAM and wanted>=22:
+		Art.headline(l,wanted>=30)
 	l.size = area.size
 	return l
 
@@ -79,12 +81,16 @@ func action(parent: Control, caption: String, area: Rect2, clicked: Callable, ac
 	b.clip_text = true
 	b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	Art.skin(b,Art.RED if accent else Art.HONEY)
-	var wanted := fs
 	parent.add_child(b)
+	UIStyle.fit_button(b,fs,area.size.y,4)
+	# 用户的大字偏好会在 fit_button 中生效，量取最终字号，避免二次放大。
 	var font := b.get_theme_font("font")
-	while wanted>14 and font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,wanted+2).x>area.size.x-15:
+	var wanted := b.get_theme_font_size("font_size")
+	while wanted>14:
+		var bounds := font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,wanted)
+		if bounds.x<=area.size.x-15 and bounds.y<=area.size.y-8: break
 		wanted -= 1
-	UIStyle.fit_button(b,wanted,area.size.y,4)
+	b.add_theme_font_size_override("font_size",wanted)
 	b.position = area.position
 	b.size = area.size
 	b.pressed.connect(func():

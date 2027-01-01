@@ -120,6 +120,7 @@ static func heading(label: Label, symbol := Art.COMPASS) -> void:
 	ribbon.content_margin_top = 4
 	ribbon.content_margin_bottom = 8
 	label.add_theme_color_override("font_color", CREAM)
+	Art.headline(label)
 	label.add_theme_stylebox_override("normal",ribbon)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.custom_minimum_size.y = 43

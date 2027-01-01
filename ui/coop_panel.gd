@@ -160,6 +160,11 @@ func _process(delta: float) -> void:
 		label = "开门 %d 秒" % ceili(coop.gate)
 	if coop.ping_left > 0:
 		label = coop.ping_text
+	if coop.lesson>0:
+		if coop.lesson>6 and not coop.openings:
+			label = "各踩一侧圆盘 · 同时踩亮开门"
+		else:
+			label = "对准空手搭档 · 蓄力到绿框松手"
 	notice = label
 	launch.text = ("收起" if pop.visible else "分工") + ("" if ScreenFit.touch or ScreenFit.compact else " C")
 	if pop.visible:
@@ -168,6 +173,8 @@ func _process(delta: float) -> void:
 
 func _refresh() -> void:
 	state.text = "点整单或单独点菜认领，再点取消。合做奖励 ¥%d\n两人同时踩亮左右圆盘，开门 12 秒。" % coop.reward
+	if Net.relay:
+		state.text = "分菜合做、传菜后 10 秒内交付，或两人 8 秒内分别在两窗交单。\n每单最多 +¥10，点单可认领。"
 	var me_id := Net.local_id() if Net.is_online() else 1
 	for i in main.orders.MAX_CUSTOMERS:
 		var b := tickets[i]

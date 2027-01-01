@@ -258,7 +258,7 @@ func take(id: String) -> ItemDef:
 
 func collect(id: String) -> bool:
 	if GameState.hand:
-		return _message("先空出双手")
+		return _message("先放下手里的东西")
 	var item := take(id)
 	if not item:
 		return false

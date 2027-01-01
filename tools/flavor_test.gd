@@ -20,6 +20,10 @@ func go() -> void:
 	if not SaveManager.data_root.begins_with("res://.cache/"):
 		get_tree().quit(2)
 		return
+	if "--turnover" in OS.get_cmdline_user_args():
+		await cloud_bill(OS.get_cmdline_user_args()[-1])
+		get_tree().quit(1 if issues else 0)
+		return
 	if "--ai" in OS.get_cmdline_user_args():
 		balance()
 		get_tree().quit(1 if issues else 0)
@@ -85,8 +89,67 @@ func go() -> void:
 	check(f.day()==2 and f.state.life>=2,"次日存档")
 	check(FileAccess.get_file_as_string(SaveManager.path_of(id))==prior and RunMode.campaign.records==old,"主线生涯隔离")
 	await shifts()
+	mode_checks()
 	print("OPS CHECKS ",checks," ISSUES ",issues)
 	get_tree().quit(1 if issues else 0)
+
+
+func mode_checks() -> void:
+	var r := Round.new()
+	r.mode = "rush"
+	for i in 5:
+		r.cycle = i
+		r.new_batch()
+		var pairs := 0
+		for n in range(20*i+1,20*i+21): pairs += int(r.is_pair(n))
+		check(pairs==6+i and r.dishes_for((i+1)*20).size()==(3 if i==4 else 2),"无尽第%d轮菜量"%(i+1))
+	for day in r.THEMES.size():
+		r.rotation = day
+		var kitchen = preload("res://core/campaign/kitchen.gd").new()
+		var stage: int = r.DAILY[day]
+		kitchen.start(stage,Plan.defaults(stage),false,0,r.daily_perks())
+		check(kitchen.boosts==r.daily_perks(),"每日主题复现")
+	r.rotation = 1234
+	var o := preload("res://core/campaign/orders.gd").new()
+	o.sales = 460
+	r.daily_result(o)
+	o.sales = 300
+	r.daily_result(o)
+	check(r.daily_best(1234)==460 and r.daily_best(1235)==0,"当日个人纪录")
+	var run := preload("res://core/flavor.gd").new()
+	run.state = {"picks":[0,1,14,15,21,26,27,28,34,35],"event":20,"risk":false,"day":4,"key":44}
+	var boosts := run.perks()
+	check(boosts.walk==85 and boosts.patience==27 and boosts.sink==1.875 and boosts.fryer>1.8 and boosts.all>1.2,"天赋组合与热油夜市")
+	run.delivery({"waited":20,"orders":[StationLibrary.find_item(&"fries"),StationLibrary.find_item(&"nuggets")]},[])
+	check(run.premium==47,"双拼分红只计算一次")
+	run.next_event()
+	var ev := run.event()
+	run.next_event()
+	check(ev==run.event(),"重试不重抽事件")
+	r = Round.new()
+	r.co_op = true
+	var guest := {"ticket":{"id":1,"server":1,"hands":[1]},"waited":30,"patience_max":40,"zone":0,"orders":[StationLibrary.find_item(&"fries")]}
+	r.record(guest,true)
+	r.elapsed = 7
+	guest.zone = 1
+	guest.ticket = {"id":2,"server":2,"hands":[1,2]}
+	r.record(guest,true)
+	check(r.joint==1 and r.revenue==38 and r.double_windows==1,"合做与双窗不重复发奖")
+	r.elapsed = 8
+	guest.zone = 0
+	guest.ticket = {"id":3,"server":2,"hands":[2]}
+	r.record(guest,true)
+	check(r.joint==1 and r.revenue==52,"独自换窗无奖励")
+	GameState.reset_run()
+	GameState.stage = &"shop"
+	GameState.money = 35000
+	GameState.day_index = 21
+	var journey = GameState.journey
+	check(not journey.invest("lounge"),"早期不扣款")
+	GameState.day_index = 38
+	for id in ["lounge","express","workshop"]:
+		check(journey.invest(id) and not journey.invest(id),"投资一次 "+id)
+	check(GameState.money==5000 and GameState.tip_fast(20)==GameState.speedy_tip(20)+6,"后期投入与快单收益")
 
 
 func shifts() -> void:
@@ -103,7 +166,12 @@ func shifts() -> void:
 	check(guest.ticket.manual and not main.orders.try_deliver(guest.orders[0],guest.zone,false),"员工不能代送亲送单")
 	main.orders.customers[0]._leave(false)
 	main._process(0.1)
-	check(main.shift_failed and GameState.day_index==1,"跑单不结算")
+	check(not main.shift_failed and main.running and GameState.day_index==1,"跑单继续营业")
+	for i in 19:
+		main._process(50)
+		if main.orders.customers: main.orders.customers[0]._leave(false)
+	main._process(0.1)
+	check(main.shift_failed and GameState.orders_lost==20,"整批收入不足才重试")
 	var cash: int = main.morning.money
 	GameState.money = 0
 	GameState.stock[&"potato"] = 0
@@ -127,11 +195,11 @@ func shifts() -> void:
 			r.tick(main,1.3)
 			check(r.serial==14 and main.orders.customers[0].orders.size()==2,"练习晚市")
 		else:
-			for i in 5:
+			for i in 20:
 				r.tick(main,r.arrival(i)+0.1-r.elapsed)
 				main.orders.customers[0]._leave(false)
 				r.tick(main,0.01)
-				check(r.ended==(i==4),"无尽第五次结束")
+				check(r.ended==(i==19),"无尽本轮结束才判定")
 		get_tree().paused = false
 		main.queue_free()
 		await get_tree().process_frame
@@ -166,3 +234,73 @@ func balance() -> void:
 				if bot.game.state=="won": won+=1
 			print("OPS AI ",mode," ",level+1," ",won,"/20")
 	print("OPS AI END ",checks," ",issues)
+
+# 只连接本机。复用实际开单、交付、过期及 HTTP 客户端，等待真实墙钟到达结算时刻。
+func cloud_bill(kind: String) -> void:
+	var api := RunMode.cloud
+	if api.endpoint!=api.DEFAULT_URL or kind not in ["daily","rush","flavor"]:
+		check(false,"仅本机")
+		return
+	var rng := Crypto.new()
+	var account := await api.login(rng.generate_random_bytes(12).hex_encode()+"@example.com",rng.generate_random_bytes(16).hex_encode(),true,false)
+	if not account.has("uid"):
+		check(false,"本机登录失败")
+		return
+	var session := await api.street_request("start",{"mode":kind,"stage":0})
+	if not session.has("ticket"):
+		check(false,"开始挑战失败 "+str(session.get("error","")))
+		return
+	var start := Time.get_ticks_msec()
+	var events := []
+	var seconds := 0.0
+	var amount := 0
+	if kind=="rush":
+		var r := Round.new()
+		RunMode.challenge = r
+		r.begin(kind,{"seed":0})
+		var main = load("res://scenes/main.tscn").instantiate()
+		add_child(main)
+		main.set_process(false)
+		for i in 40:
+			if main.orders.customers.size()>=9:
+				var first = main.orders.customers.front()
+				r.elapsed = maxf(r.elapsed,r.spawned[first.ticket.id]+first.patience_max)
+				first._leave(false)
+			r.tick(main,maxf(0.01,r.arrival(i)+0.05-r.elapsed))
+			var c = main.orders.customers.back()
+			if i<20 or i==21:
+				for dish in c.orders: main.orders.try_deliver(dish,c.zone)
+			for guest in main.orders.customers.duplicate():
+				if r.elapsed-r.spawned[guest.ticket.id]>=guest.patience_max:
+					guest._leave(false)
+			r.tick(main,0.01)
+		r.elapsed += 55
+		for guest in main.orders.customers.duplicate(): guest._leave(false)
+		r.tick(main,0.01)
+		check(r.ended and r.cycle==1 and r.events.size()==40,"无尽第二轮结束")
+		events = r.events
+		seconds = r.elapsed
+		amount = r.points()
+		get_tree().paused = false
+		main.free()
+	else:
+		var g := preload("res://core/campaign/kitchen.gd").new()
+		var n: int = Round.DAILY[int(session.seed)%12] if kind=="daily" else 0
+		g.start(n,Plan.defaults(n),false,(int(session.seed)/12)%2)
+		for i in 5000:
+			if g.state in ["won","lost"]: break
+			g.tick(0.25)
+			if g.state!="live": continue
+			for t in g.orders.live.duplicate():
+				if t.number==1: continue
+				if t.number==8 and not g.orders.errors: g.orders.wrong()
+				for id in t.need.duplicate(): g.orders.deliver(t.port,id,false,t.number)
+		check(g.state=="won" and g.orders.missed==1,"漏单后达标")
+		events = g.orders.audit
+		amount = g.orders.earned()
+		seconds = g.orders.now
+	print("BILL ",kind," ",events.size()," ",amount," elapsed ",seconds)
+	await get_tree().create_timer(maxf(0.1,seconds-(Time.get_ticks_msec()-start)/1000.0)).timeout
+	var answer := await api.street_request("finish",{"mode":kind,"ticket":session.ticket,"elapsed":seconds,"events":events})
+	print("SERVER ",kind," ",answer)
+	check(answer.get("score")==amount and str(answer.get("board","")).begins_with("v10_"),"服务端复算营业额")

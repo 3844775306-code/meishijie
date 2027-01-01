@@ -3,11 +3,6 @@ extends Control
 const Art := preload("res://ui/journey_style.gd")
 const Ledger := preload("res://ui/ledger_style.gd")
 const LOOKS := preload("res://assets/textures/clay/portraits.png")
-const DESCRIPTIONS := [
-	"番茄帽章 · 红领巾 · 麦穗口袋", "青玉发簪 · 白瓷兰花 · 水纹围裙",
-	"草莓贝雷帽 · 双马尾 · 奶油裙边", "竹篾斗笠 · 斜襟短衫 · 随身竹筒",
-	"紫苏卷发 · 重瓣花簪 · 金珠腰饰", "金冠帽徽 · 双排金扣 · 主厨勋章"
-]
 const ACTIONS := ["试走", "端盘", "欢呼", "站立"]
 const PORTRAIT := Vector2(240,300)
 const FRAME := Vector2(112,140)
@@ -28,6 +23,7 @@ var detail := Label.new()
 var _sheet: Texture2D
 var _elapsed := 0.0
 var _frame := 10
+var _turn_offset := 0
 
 
 func _ready() -> void:
@@ -88,7 +84,9 @@ func _choose(id: int) -> void:
 	var current: int = album.equipped_chef()
 	var points: int = album.count()
 	nameplate.text = album.CHEFS[id]
-	detail.text = DESCRIPTIONS[id]
+	detail.text = album.SPECIALS[id]
+	detail.tooltip_text = "单机闯关、营业和离线百味生效，联机及冲榜统一数值"
+	stage.tooltip_text = album.SIGN_NAMES[id]+" · "+detail.text
 	for i in cards.size():
 		var card := cards[i]
 		var state := "已穿戴" if i==current else ("需 %d 项成就" % (i*3) if points<i*3 else "可穿戴")
@@ -124,9 +122,10 @@ func _next_action() -> void:
 func _set_action(index: int) -> void:
 	action = index
 	_elapsed = 0
+	_turn_offset = 0
 	_frame = [10,2,10,13][index]
 	_sheet = null if index==0 else album.chef_sheet(chosen,index==2)
-	act.text = ACTIONS[action]
+	act.text = album.SIGN_NAMES[chosen] if action==2 else ACTIONS[action]
 	_motion()
 	stage.queue_redraw()
 
@@ -138,9 +137,13 @@ func _motion() -> void:
 func _process(delta: float) -> void:
 	_elapsed += delta
 	var f := int(_elapsed*11)%10
+	var offset := 0
 	if action==3:
-		f = 13 if f<8 else 10
-	if f!=_frame:
+		var step: Array = album.gesture(chosen,_elapsed,true)
+		f = step[0]
+		offset = step[1]
+	if f!=_frame or offset!=_turn_offset:
+		_turn_offset = offset
 		_frame = f
 		stage.queue_redraw()
 
@@ -165,7 +168,8 @@ func _layout() -> void:
 	var title_h := 47 if h>240 else 26
 	nameplate.visible = not enlarged
 	detail.visible = not enlarged and title_h>26
-	nameplate.add_theme_font_size_override("font_size",18)
+	nameplate.text = album.CHEFS[chosen] if title_h>26 else album.CHEFS[chosen]+" · "+album.SPECIALS[chosen]
+	nameplate.add_theme_font_size_override("font_size",18 if title_h>26 else 13)
 	detail.add_theme_font_size_override("font_size",13)
 	_place(nameplate,x,y,room,24)
 	_place(detail,x,y+24,room,21)
@@ -184,7 +188,8 @@ func _layout() -> void:
 	_place(right,button_w+center+10,row,button_w,44)
 	var edge := right.position.x+right.size.x+6
 	var space := w-edge
-	var action_w := minf(110,maxf(44,space*0.35))
+	var action_w := minf(110,maxf(58,space*0.38))
+	act.add_theme_font_size_override("font_size",12 if action_w<80 else 14)
 	_place(act,edge,row,action_w,44)
 	_place(equip,edge+action_w+6,row,space-action_w-6,44)
 	equip.add_theme_font_size_override("font_size",12 if equip.size.x<114 else 14)
@@ -228,7 +233,7 @@ func _draw_model() -> void:
 		var cut := minf(1.0,height/full)
 		var image: Texture2D = LOOKS if action==0 else _sheet
 		var cell := PORTRAIT if action==0 else FRAME
-		var index := Vector2(direction,chosen) if action==0 else Vector2(_frame,direction)
+		var index := Vector2(direction,chosen) if action==0 else Vector2(_frame,posmod(direction+_turn_offset,8))
 		var dst := Rect2(pos-Vector2(full*56/180,height/2),Vector2(full*0.8,height))
 		stage.draw_texture_rect_region(image,dst,Rect2((index+Vector2(0,(1-cut)*0.12))*cell,cell*Vector2(1,cut)))
 		return
@@ -243,4 +248,4 @@ func _draw_model() -> void:
 	else:
 		var dst := Vector2(0.8,1)*height
 		stage.draw_texture_rect_region(_sheet,Rect2(pos-dst*Vector2(56.0/144,0.46),dst),
-			Rect2(Vector2(_frame,direction)*FRAME,FRAME))
+			Rect2(Vector2(_frame,posmod(direction+_turn_offset,8))*FRAME,FRAME))

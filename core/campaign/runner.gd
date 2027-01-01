@@ -56,6 +56,9 @@ func visit(cell: Vector2i) -> bool:
 
 
 func visit_ticket(number: int) -> bool:
+	if game.carried:
+		game.message("先把厨具放下")
+		return false
 	var order := game.orders.find_ticket(number)
 	if order and visit(game.plan.cell_of(order.port)):
 		ticket = number
@@ -63,7 +66,7 @@ func visit_ticket(number: int) -> bool:
 	return false
 
 
-func focus() -> String:
+func focus(for_carry := false) -> String:
 	var plan := game.plan
 	var here := Plan.grid(pos)
 	var best := ""
@@ -74,14 +77,35 @@ func focus() -> String:
 			continue
 		var delta := Plan.point(q)-pos
 		var rank := face.dot(delta.normalized())*48 - delta.length()
+		if for_carry:
+			var key: String = plan.at[q]
+			if not game.movable_slot(key): continue
+			var has_tool: bool = game.placement.gear[int(key.substr(1))]!=""
+			if has_tool==game.carried.is_empty() and not game.busy_slot(key):
+				rank += 256.0
 		if rank>merit:
 			merit = rank
 			best = plan.at[q]
 	return best
 
 
+func carry() -> void:
+	if game.state!="live":
+		game.message("等岛台停稳再搬动")
+		return
+	var key := focus(true)
+	stop()
+	if flight:
+		game.message("等投掷落地")
+		return
+	if game.move_tool(key): reach = 0.2
+
+
 func interact() -> void:
 	if not game.active():
+		return
+	if game.carried:
+		carry()
 		return
 	var key := focus()
 	stop()
@@ -153,6 +177,14 @@ func _step(delta: float, dir: Vector2) -> void:
 	var before := pos
 	var icy: bool = game.plan.floor.get(Plan.grid(pos))=="iceway"
 	var speed := (SPEED+float(game.boosts.get("walk",0.0)))*(ICE_SPEED if icy else 1.0)
+	if game.carried:
+		speed *= 0.8
+	elif game.chef>=0:
+		var plated := false
+		if game.hand and game.chef==5:
+			var food := StationLibrary.find_item(StringName(game.hand))
+			plated = food!=null and food.on_plate
+		speed *= RunMode.album.walk_rate(game.chef,not game.hand and not game.platter,plated)
 	if not icy:
 		glide = 0.0
 	elif dir.length()>0.07:

@@ -51,11 +51,11 @@ func text(s: String) -> void:
 
 func draw_run() -> void:
 	clear_list()
-	status.text = "零跑单并完成目标 · 失手扣 1 心，重试当天"
+	status.text = "整批营业额不足才扣 1 心 · 天赋分红另算"
 	if f.state.is_empty() or f.state.life<=0:
 		if not f.state.is_empty():
 			text("本轮止步第 %d 天   累计 ¥%d" % [f.day(),f.state.total])
-		text("每天任选一间厨房，结清全部订单并完成当地任务。成功后挑一项天赋。")
+		text("每天任选一间厨房，整批营业额达标后挑一项天赋。分红只进账本。")
 		text("每轮初始 3 心。按天独立保存，营业中离开会重开当天。")
 		home._action(list,"开一家新店",fresh,true)
 		return
@@ -75,7 +75,8 @@ func draw_run() -> void:
 			var entry = f.TALENTS[i]
 			var row = home._row(list)
 			home._action(row,entry[0],pick.bind(i),entry[2]>=2)
-			home._text(row,"%s · %s\n%s" % [f.QUALITY[entry[2]],f.GROUPS[i/7],entry[1]],15,Ledger.INK)
+			var match_tip: String = f.pairing(i)
+			home._text(row,"%s · %s\n%s" % [f.QUALITY[entry[2]],f.GROUPS[i/7],entry[1]]+("\n"+match_tip if match_tip else ""),15,Ledger.INK)
 		return
 	var ev = f.EVENTS[f.event()]
 	if f.state.get("last",{}).get("pass",true)==false: text("失去 1 心 · 今天可重试或换一间厨房")
@@ -87,6 +88,8 @@ func draw_run() -> void:
 	home._action(row,"稳健开张",launch.bind(false),true)
 	home._action(row,"加急开张",launch.bind(true))
 	if f.state.picks:
+		for k in f.SETS.size():
+			if f.paired(k): text("已点亮 · "+f.SETS[k][2]+" · "+f.SETS[k][3])
 		text("本轮天赋")
 		for index in f.state.picks:
 			var t = f.TALENTS[int(index)]

@@ -32,16 +32,9 @@ func focus_ring() -> StyleBoxFlat:
 
 
 func build_theme() -> Theme:
-	var t := Theme.new()
-	t.default_font_size = 18
-	# 自带一份中文字体：桌面版靠系统字体回退也能显示，但网页版（手机 / 浏览器）没有系统字体，
-	# 不打包就会把汉字全画成豆腐块。
-	var cjk := load("res://assets/fonts/NotoSansSC-Medium.otf") as Font
-	if cjk:
-		t.default_font = cjk
-		# 游戏里的 HUD 挂在 CanvasLayer 下，Control 往上找主题时链断了，会退回引擎自带的
-		# Open Sans（没有汉字）。把全局兜底字体也换成这份，链断了也不会变豆腐块。
-		ThemeDB.fallback_font = cjk
+	# 启动、菜单、CanvasLayer 和直接调用 draw_string 的控件共用一条字体回退链。
+	var t := preload("res://ui/default_theme.tres").duplicate() as Theme
+	ThemeDB.fallback_font = t.default_font
 	t.set_color("font_color", "Label", INK)
 
 	# 未单独着色的控件也使用绘卷的蜜色按钮与纸卡。
@@ -414,6 +407,20 @@ func add_seal(parent: Control, side := 32.0) -> TextureRect:
 	seal.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	parent.add_child(seal)
 	return seal
+
+
+## 只弹一次，快速连续得分时从原尺寸重播，避免文字越放越大。
+func pop_number(label: Label, strength := .09) -> void:
+	if Settings.low_motion or not label.is_inside_tree(): return
+	if label.has_meta(&"number_pop"):
+		var previous: Tween = label.get_meta(&"number_pop")
+		if previous and previous.is_valid(): previous.kill()
+	label.pivot_offset = label.size*.5
+	label.scale = Vector2.ONE
+	var tw := label.create_tween()
+	label.set_meta(&"number_pop",tw)
+	tw.tween_property(label,"scale",Vector2(1+strength*.55,1+strength),.08).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(label,"scale",Vector2.ONE,.21).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 ## 小屏保留按钮的点按面积，收紧的只是文字周围的留白。

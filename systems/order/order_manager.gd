@@ -289,7 +289,7 @@ func try_deliver(item: ItemDef, zone := -1, by_player := true) -> bool:
 	if int(item.serving.get("miss", 0)) > 0:
 		recipient.ticket["mistake"] = true
 	if Net.is_host():
-		get_parent().coop.contribution(recipient)
+		get_parent().coop.contribution(recipient,item)
 	if recipient.pending_items().size() > 1:
 		Sfx.play(&"bowl", -9.0)
 	recipient.serve_dish(item, get_parent().coop.actor if Net.is_host() else 0)

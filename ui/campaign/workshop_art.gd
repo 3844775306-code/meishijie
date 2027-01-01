@@ -1,19 +1,13 @@
 extends RefCounted
 ## 三处厨房的活动设备直接取用地板和收发站的坐标。底轨只在换景时重画。
+const Fit := preload("res://ui/campaign/joinery.gd")
 const Summit := preload("res://ui/campaign/summit_art.gd")
 const Plan := preload("res://core/campaign/floor_plan.gd")
 const Book := preload("res://core/campaign/chapters.gd")
-const INK := Color("47231d")
-const STEEL := Color("27484d")
 const BLACK := Color("142e34")
-const COPPER := Color("af582f")
-const BRASS := Color("d78a3e")
 const GOLD := Color("ffe195")
-const TEA := Color("22726a")
 const GREEN := Color("85ffe0")
 const IVORY := Color("fff6c7")
-const CHILI := Color("c63b28")
-const SKY := Color("2875ac")
 const QUARTER := PI*0.5
 
 
@@ -30,32 +24,6 @@ static func _tooth(angle: float, radius: float) -> Vector2:
 	return Vector2(cos(angle),sin(angle)*0.88)*radius
 
 
-static func _cog(v, p: Vector2, r: float, angle: float, face: Color, teeth: int) -> void:
-	# 外齿、下层铸件、内辐与偏心铆钉。椭圆比例与台面旋转时的投影一致。
-	var ring := PackedVector2Array()
-	for i in teeth:
-		for pt in [Vector2(0,0.85),Vector2(0.1,1),Vector2(0.53,1),Vector2(0.63,0.85)]:
-			ring.append(p+_tooth(angle+(i+pt.x)*TAU/teeth,r*pt.y))
-	var lower := PackedVector2Array()
-	for q in ring:
-		lower.append(q+Vector2(0,7))
-	v.draw_colored_polygon(lower,INK)
-	v.draw_colored_polygon(ring,BRASS)
-	ring.append(ring[0])
-	v.draw_polyline(ring,INK,5,true)
-	v.draw_polyline(ring,GOLD,1.7,true)
-	for band in [[0.8,INK],[0.77,COPPER],[0.71,GOLD],[0.68,face],[0.51,BLACK]]:
-		v._oval(p,r*band[0],r*0.88*band[0],band[1])
-	for i in 6:
-		var a := angle+i*TAU/6
-		v.draw_line(p,p+_tooth(a,r*0.56),BRASS,r*0.12,true)
-		var pin := p+_tooth(a,r*0.6)
-		v.draw_circle(pin,r*0.046,INK)
-		v.draw_circle(pin-Vector2(0,1),r*0.033,GOLD)
-	v._oval(p,r*0.28,r*0.245,COPPER)
-	v._oval(p,r*0.22,r*0.195,GOLD)
-
-
 static func _arrow(v, p: Vector2, dir: Vector2, length: float, color: Color) -> void:
 	var n := dir.orthogonal()
 	var tip := p+dir*length*0.45
@@ -63,11 +31,6 @@ static func _arrow(v, p: Vector2, dir: Vector2, length: float, color: Color) -> 
 	var points := PackedVector2Array([wing+n*length*0.57,tip,wing-n*length*0.57])
 	v.draw_polyline(points,BLACK,length*0.63,true)
 	v.draw_polyline(points,color,length*0.36,true)
-
-
-static func _lane(v, spine: PackedVector2Array, tint: Color) -> void:
-	for layer in [[36,INK],[31,COPPER],[27,GOLD],[22,BLACK],[17,tint]]:
-		v.draw_polyline(spine,layer[1],layer[0],true)
 
 
 ## 盘子沿外圈的四段椭圆弧运行。使用同一个参数方程绘制轨道、箭头和菜品。
@@ -81,33 +44,16 @@ static func _arc(i: float) -> Vector2:
 
 static func tracks(v, plan: Plan) -> void:
 	if plan.spec.map=="carousel":
-		var points := PackedVector2Array()
-		for j in 97:
-			points.append(_arc(j/24.0))
-		_lane(v,points,TEA)
-		for i in 48:
-			v.draw_circle(_arc(i/12.0),2.7,GOLD)
+		for i in 64:
+			Fit.strip(v,Fit.RING,_arc(i/16.0),_arc((i+1)/16.0),68,52)
 	elif plan.spec.map=="factory":
 		for rail in Plan.RAILS:
 			var a := Plan.point(plan.fixed[rail[0]])
 			var b := Plan.point(plan.fixed[rail[1]])
-			_lane(v,PackedVector2Array([a,b]),STEEL)
-			for j in range(1,36):
-				var p := a.lerp(b,j/36.0)
-				v.draw_line(p-Vector2(0,10),p+Vector2(0,10),BLACK,4)
-				v.draw_line(p-Vector2(1,9),p+Vector2(-1,9),Color("64868a"),2)
-
-
-static func _bridge(v, p: Vector2, show: float) -> void:
-	if show<0.001:
-		return
-	var rect := Rect2(p-Vector2(31,31*show),Vector2(62,62*show))
-	v._box(rect,STEEL,6,BLACK,3)
-	for i in 5:
-		var center := p+Vector2(0,(i-2)*12*show)
-		v._box(Rect2(center-Vector2(23,4*show),Vector2(46,8*show)),Color("e2c38a"),2)
-		for side in [-1,1]:
-			v.draw_circle(center+Vector2(27*side,-1),2.2,GOLD)
+			Fit.strip(v,Fit.BELT,a,b,68,53)
+		for sign_x in [-1,1]:
+			var q := Plan.point(Vector2i(sign_x*3,1))+Vector2(33,4)
+			Fit.strip(v,Fit.TRACK,q-Vector2(131,0),q+Vector2(131,0),84,68)
 
 
 static func detail(v, plan: Plan, game, clock: float, phase: float) -> void:
@@ -115,6 +61,9 @@ static func detail(v, plan: Plan, game, clock: float, phase: float) -> void:
 	match plan.spec.map:
 		"carousel":
 			var d := -1.0 if (next.kind if phase>0.5 else plan.kind)=="reverse" else 1.0
+			for i in 48:
+				var u := fposmod(i/12.0+d*clock*.145,4.0)
+				Fit.piece(v,Fit.ROLLER,_arc(u),35,_arc(u).angle_to_point(_arc(u+.01)))
 			for i in 24:
 				var r := fposmod(i/6.0+d*clock*0.145,4.0)
 				_arrow(v,_arc(r),_arc(r).direction_to(_arc(r+d*0.02)),13,IVORY)
@@ -129,24 +78,24 @@ static func detail(v, plan: Plan, game, clock: float, phase: float) -> void:
 			for i in [0,3]:
 				var left: bool = i==0
 				var p := Plan.point(plan.slots[i+1])
-				var color := CHILI if left else TEA
 				var angle := turn(i,phase)+(1 if left else -1)*start*QUARTER
-				_cog(v,p,107.0,angle,color,15)
+				Fit.gear(v,p,angle,244)
 				var a := rotor(plan,i,phase)
 				var b := rotor(plan,i+2,phase)
-				v.draw_line(a,b,INK,59,true)
-				v.draw_line(a,b,GOLD,53,true)
-				v.draw_line(a,b,color,44,true)
+				Fit.piece(v,Fit.ROTOR,p-Vector2(0,6),160,a.angle_to_point(b),Color.WHITE if left else Color("96e0dd"),Vector2(a.distance_to(b)/132,1))
 				for mark in [0.0,PI]:
 					var theta: float = mark+angle+0.7
 					_arrow(v,p+_tooth(theta,92),_tooth(theta+(QUARTER if left else -QUARTER),1).normalized(),16.0,IVORY)
 				var side := -1 if left else 1
-				_cog(v,Plan.point(Vector2i(9*side,0)),38,clock*side*0.53,TEA,10)
+				Fit.gear(v,Plan.point(Vector2i(9*side,0)),clock*side*.53,88)
 		"factory":
 			var d := -1.0 if game and game.flipped else 1.0
 			for rail in Plan.RAILS:
 				var a := Plan.point(plan.fixed[rail[0]])
 				var b := Plan.point(plan.fixed[rail[1]])
+				for i in 32:
+					var u := fposmod(i/32.0+clock*.094*d,1.0)
+					Fit.piece(v,Fit.ROLLER,a.lerp(b,u),36)
 				for j in 13:
 					var t := fposmod(j/13.0+clock*0.094*d,1.0)
 					_arrow(v,a.lerp(b,t),a.direction_to(b)*d,15.5,GREEN if d<0 else GOLD)
@@ -156,20 +105,12 @@ static func detail(v, plan: Plan, game, clock: float, phase: float) -> void:
 					var show := float(plan.floor.has(q))
 					if next:
 						show = lerpf(show,float(next.floor.has(q)),phase)
-					_bridge(v,Plan.point(q),show)
-			for sign_x in [-1,1]:
-				var q := Plan.point(Vector2i(sign_x*3,1))+Vector2(33,4)
-				v.draw_line(q-Vector2(131,0),q+Vector2(131,0),INK,19,true)
-				v.draw_line(q-Vector2(131,0),q+Vector2(131,0),BRASS,11,true)
-				for j in range(-5,6):
-					v.draw_circle(q+Vector2(24*j,0),3,BLACK)
+					if show>.001:
+						Fit.piece(v,Fit.BRIDGE,Plan.point(q),78,0,Color.WHITE,Vector2(1,show))
 
 
 static func pedal(v, p: Vector2, flipped: bool) -> void:
-	v._oval(p+Vector2(0,6),32,26,INK)
-	v._oval(p,31,26,BRASS)
-	v._oval(p,26,22,GOLD)
-	v._oval(p,23,19,TEA if flipped else COPPER)
+	Fit.piece(v,Fit.PEDAL,p-Vector2(0,4),80,0,Color("afffd7") if flipped else Color.WHITE)
 	var d := Vector2.LEFT if flipped else Vector2.RIGHT
 	_arrow(v,p-Vector2(0,8),d,13,IVORY)
 	_arrow(v,p+Vector2(0,9),-d,13,IVORY)
@@ -184,12 +125,10 @@ static func station(v, p: Vector2, key: String, plan: Plan, game) -> void:
 	var pending: bool = game!=null and game.incoming.has(key)
 	var lamp: Color = GOLD if ready else GREEN if pending else IVORY
 	var seat := p-Vector2(0,17)
-	v._oval(p+Vector2(0,11),36,25,INK)
-	v._oval(p+Vector2(0,6),34,24,COPPER)
-	v._oval(seat+Vector2(0,8),35,26,INK)
-	v._oval(seat+Vector2(0,4),34,23,BRASS)
-	v._oval(seat,33,23,lamp)
-	v._oval(seat,27,19,TEA if exit else STEEL)
+	Fit.piece(v,Fit.SOCKET if plan.spec.map=="bamboo" else Fit.STATION,p-Vector2(0,10),96)
+	if v.tea and (ready or pending):
+		v.tea._light(v,seat,84,61,Color(lamp,.73))
+	Fit.piece(v,Fit.LIGHT,p+Vector2(24,5),19,0,lamp)
 	if ready:
 		v._icon(tray.item,seat-Vector2(0,6),45)
 		v._label(seat+Vector2(17,-24),"取" if not tray.to else "等",18,lamp,true)
@@ -228,9 +167,7 @@ static func cargo(v, game) -> void:
 			p = p.lerp(Plan.point(plan.fixed[dest]),u)
 		if Settings.low_motion:
 			p = Plan.point(plan.fixed[start])
-		v._oval(p+Vector2(1,1),30,16,INK)
-		v._oval(p-Vector2(0,4),28,16,GOLD)
-		v._oval(p-Vector2(0,7),24,14,IVORY)
+		Fit.piece(v,Fit.DISH,p-Vector2(0,4),72)
 		v._icon(tray.item,p-Vector2(0,19),43)
 
 

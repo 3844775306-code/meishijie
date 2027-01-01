@@ -23,6 +23,13 @@ const SPAWN_INTERVAL := Vector2(7.0, 4.0)
 
 
 
+# 只在本地非计分环境启用。联网、冲榜、每日和无尽使用统一速度。
+func specialist() -> int:
+	if Net.is_online() or not challenge.ticket.is_empty(): return -1
+	if challenge.mode not in ["","flavor"]: return -1
+	return album.equipped_chef()
+
+
 func is_career() -> bool:
 	return challenge.mode.is_empty()
 
@@ -82,4 +89,4 @@ func infinite() -> bool:
 
 ## 跑够几单就收摊（0 = 不按跑单结束）
 func lost_limit() -> int:
-	return 5 if challenge.mode == "rush" else 0
+	return 0

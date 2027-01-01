@@ -5,7 +5,12 @@ const Book := preload("res://core/campaign/chapters.gd")
 const Cook := preload("res://core/campaign/kitchen.gd")
 const Runner := preload("res://core/campaign/runner.gd")
 const Arrange := preload("res://core/campaign/arrange.gd")
+const Fit := preload("res://ui/campaign/joinery.gd")
+var fixture_light := Color.WHITE
+var rail_posts := {}
 const Scenic := preload("res://ui/campaign/route_art.gd")
+const Tea := preload("res://ui/campaign/tea_stage.gd")
+var tea: Tea
 const Summit := preload("res://ui/campaign/summit_art.gd")
 const Workshop := preload("res://ui/campaign/workshop_art.gd")
 const Guests := preload("res://actors/outfit.gd")
@@ -14,7 +19,6 @@ var walking_sheet: Texture2D
 var tray_sheet: Texture2D
 const FLOOR := preload("res://assets/textures/clay/floor_ch2.png")
 const WOOD := preload("res://assets/textures/clay/block_ch1.png")
-const DECOR := preload("res://assets/textures/kitchen_decor.png")
 const ART := {
 	"fryer":preload("res://assets/textures/st_fryer.png"),
 	"wok":preload("res://assets/textures/st_wok.png"),
@@ -49,7 +53,6 @@ const TEAL := Color("15534e")
 const RED := Color("bb3922")
 const GOLD := Color("ffcd68")
 const BRASS := Color("b06d32")
-const LAMP := Color("ff622a")
 const SHADOW := Color("36180552")
 const CELL := Plan.CELL
 var board: Plan
@@ -96,8 +99,15 @@ func setup(p: Plan, arrangement=null, player=null) -> void:
 		terrain_sprite.texture = terrain_cache.get_texture()
 		terrain_sprite.show_behind_parent = true
 		add_child(terrain_sprite)
-	if surface_kind!=p.kind:
-		surface_kind = p.kind
+	var use_tea := Tea.supports(p)
+	if use_tea and (not tea or tea.theme!=p.spec.map):
+		tea = Tea.new(p.spec.map)
+	elif not use_tea:
+		tea = null
+	var cache_key: String = (p.spec.map+"/" if use_tea else "")+p.kind
+	if surface_kind!=cache_key or p.spec.has("edits"):
+		surface_kind = cache_key
+		terrain_layer.tea = tea
 		terrain_layer.board = p
 		terrain_layer.queue_redraw()
 		terrain_cache.render_target_update_mode = SubViewport.UPDATE_ONCE
@@ -142,7 +152,7 @@ func _label(p: Vector2, text: String, fs: int, tint: Color, outline := false) ->
 	var sz := f.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,fs)
 	var start := p+Vector2(-sz.x*0.5,(f.get_ascent(fs)-f.get_descent(fs))*0.5)
 	if outline:
-		draw_string_outline(f,start,text,HORIZONTAL_ALIGNMENT_LEFT,-1,fs,5,Color("412014ed"))
+		draw_string_outline(f,start,text,HORIZONTAL_ALIGNMENT_LEFT,-1,fs,3 if fs>=18 else 2,Color("412014ed"))
 	draw_string(f,start,text,HORIZONTAL_ALIGNMENT_LEFT,-1,fs,tint)
 
 
@@ -162,16 +172,9 @@ func _icon(id: String, p: Vector2, size_px: float) -> void:
 
 func _lamp(p: Vector2) -> void:
 	var sway := 0.0 if Settings.low_motion else sin(clock*2.0+p.x)*1.7
-	draw_line(p+Vector2(0,-20),p+Vector2(sway,15),INK,2)
-	p.x += sway
-	for i in 4:
-		draw_circle(p,16+i*7,Color(1,0.65,0.09,0.066))
-	_oval(p,10,13,RED)
-	_oval(p,8,12,LAMP)
-	_oval(p,4,12,Color("ffae39"))
-	for y in [-13,11]:
-		draw_rect(Rect2(p+Vector2(-6,y),Vector2(12,3)),INK)
-	draw_line(p+Vector2(0,14),p+Vector2(-sway,23),GOLD,3)
+	if tea:
+		tea._light(self,p,68,69,Color("ff9d41",.27+.48*tea._dusk(self)))
+	Fit.piece(self,Fit.LANTERN,p+Vector2(sway,8),68,sway*.038)
 
 
 func _motion(plan: Plan, part: String) -> Vector2:
@@ -213,6 +216,10 @@ func _island_pos(s: int) -> Vector2:
 
 
 func _deck() -> void:
+	rail_posts.clear()
+	if tea and tea.theme=="sky":
+		tea.terrain(self,board,game.next_plan if phase>0 else null,phase)
+		return
 	var shape: Plan = board
 	var lift := 55.0 if board.kind=="loft" else 0.0
 	if phase>0 and game.next_plan.kind=="loft":
@@ -229,10 +236,13 @@ func _deck() -> void:
 			draw_rect(Rect2(rect.position+Vector2(-4,21+h),CELL+Vector2(8,11)),Color("10333161"))
 			if h>1.0:
 				for dx in [-25,25]:
-					var bottom := p+Vector2(dx,45+h)
-					draw_line(p+Vector2(dx,25),bottom,INK,13)
-					draw_line(p+Vector2(dx,25),bottom,BRASS,7)
-					_oval(bottom,15,6,Color("acffe56c"))
+					Fit.piece(self,Fit.PISTON,p+Vector2(dx,35+h*.5),110,0,Color.WHITE,Vector2(.8,(23+h)/72.0))
+			if tea and tea.parts:
+				var metal := tea.theme in ["train","factory","river","lotus","market"]
+				var support := Rect2(567,159,146,66) if metal else Rect2(817,159,158,66)
+				draw_rect(Rect2(p+Vector2(-CELL.x*.5,26),Vector2(CELL.x+1,27)),tea.trim*Tea.floor_light(self))
+				draw_texture_rect_region(tea.parts,Rect2(p+Vector2(-CELL.x*.5,19),Vector2(CELL.x+1,39)),support,Tea.floor_light(self))
+				continue
 			draw_rect(Rect2(rect.position+Vector2(0,23),CELL+Vector2(1,1)),Color("552f26"))
 			draw_rect(Rect2(rect.position+Vector2(0,16),CELL+Vector2(1,1)),Color("a6502f"))
 			draw_rect(Rect2(rect.position+Vector2(0,10),CELL+Vector2(1,1)),TEAL)
@@ -284,6 +294,7 @@ func _deck() -> void:
 
 
 func _tile(q: Vector2i, p: Vector2, part: String, shape: Plan, alpha: float) -> void:
+	if part.ends_with("Steps"): part = "stairs"
 	if part in ["iceway","rope","stairs","cloudbridge","timber"] and Summit.tile(self,p,part,q,alpha):
 		return
 	var corner := p-CELL/2
@@ -306,37 +317,41 @@ func _tile(q: Vector2i, p: Vector2, part: String, shape: Plan, alpha: float) -> 
 		fill = Color("c8ce88") if part=="upper" else Color("c59b5a") if part=="lower" else Color("e4c588")
 	elif shape.spec.map=="sky":
 		fill = Color("efc895") if part=="lift" else Color("e8b5a1") if posmod(q.y,2) else Color("f5d5a8")
-	elif part.ends_with("Steps") or part.ends_with("Pier"):
+	elif part.ends_with("Pier"):
 		fill = Color("ecaa57")
 	elif part in ["left","right"]:
 		fill = Color("d99758")
 	var region := Rect2(Vector2(posmod(q.x,7)*68,posmod(q.y,8)*60),Vector2(68,60))
-	draw_texture_rect_region(FLOOR,Rect2(corner,CELL+Vector2(0.8,0.8)),region,Color(fill,alpha))
-	var step := 4 if part.ends_with("Steps") else 2
+	var timber: bool = tea and tea.parts
+	if timber:
+		var plank := posmod(q.y*3+q.x,4)
+		var grain := Rect2(5+plank*256,272,246,96)
+		var tint := fill.lightened(.51)*Tea.floor_light(self)
+		draw_texture_rect_region(tea.parts,Rect2(corner,CELL+Vector2(.8,.8)),grain,Color(tint,alpha))
+	else:
+		draw_texture_rect_region(FLOOR,Rect2(corner,CELL+Vector2(.8,.8)),region,Color(fill,alpha))
+	var step := 0 if timber else 2
 	for i in step:
 		var y := corner.y+(CELL.y/step)*i
-		draw_line(Vector2(corner.x,y),Vector2(corner.x+CELL.x,y),Color("72361b7d"),4.0 if step==4 else 1.6)
+		draw_line(Vector2(corner.x,y),Vector2(corner.x+CELL.x,y),Color("72361b7d"),1.6)
 		draw_line(Vector2(corner.x,y+2),Vector2(corner.x+CELL.x,y+2),Color("fff5b762"),1.5)
-	if posmod(q.x*5+q.y,3)==0:
+	if not timber and posmod(q.x*5+q.y,3)==0:
 		draw_line(corner+Vector2(0,1),corner+Vector2(0,29),Color("79432063"),1.1)
 		draw_line(corner+Vector2(28,30),corner+Vector2(28,58),Color("79432063"),1.1)
 	for d in Plan.STEP:
 		var near: String = shape.floor.get(q+d,"")
 		if near and near not in ["basket","jade","amber"] and (phase==0 or near==part or near=="apron" or part=="apron" or shape.spec.map!="river"):
 			continue
-		var normal := Vector2(d)
-		var end := Vector2(normal.y,normal.x)*CELL*0.5
-		var mid := p+normal*(CELL*0.5-Vector2(5,5))
-		draw_line(mid-end,mid+end,INK,11.0)
-		draw_line(mid-end,mid+end,Color("bc6931"),8.5)
-		draw_line(mid-end-normal*2,mid+end-normal*2,Color("ffd178"),3.5)
-		draw_circle(mid,3.3,INK)
-		draw_circle(mid-Vector2(0,1),2.1,GOLD)
+		# 侧轨只在不可通行的边界出现。过道、开门位和下一幕的桥头必须留空。
+		if phase>0 and game.next_plan.floor.has(q+d) and shape.spec.map!="river": continue
+		Fit.railing(self,p,Vector2(d),Fit.rail_style(shape.spec.map),alpha)
 
 
 func _bank(p: Vector2, kind: String, key: String, s: int) -> void:
 	var appliance := s>=0
 	var chosen := key==highlight
+	if game and game.carried and appliance and not kind:
+		chosen = true
 	var pod := -1
 	if editor and appliance:
 		pod = board.pod_of(s)
@@ -347,33 +362,39 @@ func _bank(p: Vector2, kind: String, key: String, s: int) -> void:
 	var edge := GOLD if chosen else Color("774322")
 	var hot := kind in ["fryer","wok","grill","toaster"]
 	var main := Rect2(p+Vector2(-32,-39),Vector2(64,54))
-	_oval(p+Vector2(1,19),42,15,SHADOW)
-	if chosen:
-		_box(main.grow(7),Color("ffdc5960"),13,Color("fffa9a"),4)
-	_box(Rect2(p+Vector2(-30,-15),Vector2(60,42)),INK,8)
-	_box(Rect2(p+Vector2(-29,-14),Vector2(58,37)),Color("b9512b") if hot else TEAL if appliance else BRASS,5)
-	draw_rect(Rect2(p+Vector2(-9,17),Vector2(18,3)),GOLD)
-	_box(main,Color("ffdc98") if appliance else Color("e5ab61"),9,edge,3)
-	draw_texture_rect_region(WOOD,main.grow(-3),Rect2(0,0,128,107),Color(1,1,1,0.43))
-	if not appliance or (editor and pod>=0):
-		for dx in [-23,23]:
-			draw_circle(p+Vector2(dx,-30),3.7,INK)
-			draw_circle(p+Vector2(dx,-30.5),2.6,GOLD)
+	if tea:
+		tea.counter(self,p,kind,key,chosen,hot)
+	else:
+		_oval(p+Vector2(1,19),42,15,SHADOW)
+		if chosen:
+			_box(main.grow(7),Color("ffdc5960"),13,Color("fffa9a"),4)
+		_box(Rect2(p+Vector2(-30,-15),Vector2(60,42)),INK,8)
+		_box(Rect2(p+Vector2(-29,-14),Vector2(58,37)),Color("b9512b") if hot else TEAL if appliance else BRASS,5)
+		draw_rect(Rect2(p+Vector2(-9,17),Vector2(18,3)),GOLD)
+		_box(main,Color("ffdc98") if appliance else Color("e5ab61"),9,edge,3)
+		draw_texture_rect_region(WOOD,main.grow(-3),Rect2(0,0,128,107),Color(1,1,1,0.43))
+		if not appliance or (editor and pod>=0):
+			for dx in [-23,23]:
+				draw_circle(p+Vector2(dx,-30),3.7,INK)
+				draw_circle(p+Vector2(dx,-30.5),2.6,GOLD)
 	if ART.has(kind):
 		var extent := 72.0 if kind in ["ice","drink","wok"] else 65.0
 		var center := p+Vector2(0,-26 if kind not in ["tray","send"] else -15)
-		_oval(center+Vector2(0,16),27,10,SHADOW)
+		if tea:
+			center.y -= 7
+		else:
+			_oval(center+Vector2(0,16),27,10,SHADOW)
 		draw_texture_rect(ART[kind],Rect2(center-Vector2.ONE*extent/2,Vector2.ONE*extent),false)
 	elif kind:
-		_icon(kind,p-Vector2(0,25),57)
-	elif editor:
+		_icon(kind,p-Vector2(0,32 if tea else 25),57)
+	elif editor or (game and game.carried):
 		var middle := p-Vector2(0,12)
 		draw_line(middle-Vector2(11,0),middle+Vector2(11,0),BRASS,4)
 		draw_line(middle-Vector2(0,11),middle+Vector2(0,11),BRASS,4)
 	if kind=="send":
 		_label(p+Vector2(0,-19),"→" if key=="sendL" else "←",28,CREAM,true)
 	if game:
-		_status(p,kind,key)
+		_status(p-Vector2(0,7) if tea else p,kind,key)
 	if not miniature and kind and (editor or chosen or not appliance):
 		var caption := Book.name_of(kind)
 		if kind=="rack" and game:
@@ -417,6 +438,10 @@ func _status(p: Vector2, kind: String, key: String) -> void:
 					var v := fposmod(clock*1.8+i*0.25,1)
 					draw_circle(p+Vector2(sin(5*v+i*8)*12,-31-27*v),4+v*5,Color(1,0.96,0.8,(1-v)*0.51))
 			_icon(s.item,p-Vector2(0,30),29)
+	elif s.extra:
+		var items := [{"item":s.item}]
+		items.append_array(s.extra)
+		_platter_icons(items,p-Vector2(0,25))
 	elif s.item:
 		var pos := p-Vector2(0,24)
 		if kind not in ["tray","","send"]:
@@ -450,33 +475,35 @@ func _cables() -> void:
 		var p := _display_cell(id)
 		var sign_x := signf(p.x-800.0)
 		var q := p+Vector2(sign_x*139,-3)
-		for dy in [-7,6]:
-			draw_line(p+Vector2(0,dy),q+Vector2(0,dy),INK,6.0)
-			draw_line(p+Vector2(0,dy-2),q+Vector2(0,dy-2),GOLD,2.0)
+		Fit.strip(self,Fit.CABLE,p,q,86,70)
+		Fit.piece(self,Fit.WHEEL,q,51)
 		var remaining: float = game.refill.get(id,0.0) if game else 0.0
 		var f := 1.0-remaining/Cook.REFILL
-		var u := sin(PI*f) if remaining>0 else 0.14+0.035*sin(clock*1.4)
+		var u := sin(PI*f) if remaining>0 else 0.14+0.035*sin((0.0 if Settings.low_motion else clock)*1.4)
 		var bag := p.lerp(q,u)
-		_box(Rect2(bag.x-18,bag.y-22,36,38),Color("c78132"),7,INK,3)
+		Fit.piece(self,Fit.BASKET,bag,60)
 		if f>=0.5:
 			_icon(id,bag+Vector2(0,-15),35)
 
 
 func _stall(p: Vector2, port: String) -> void:
 	var open := not game or phase>0.0 or game.orders.doors(board.ports).has(port)
-	var shade := RED if open else Color("78574b")
-	_oval(p+Vector2(0,19),61,16,SHADOW)
-	_box(Rect2(p+Vector2(-45,-20),Vector2(90,47)),Color("ab5832"),8,INK,3)
-	_box(Rect2(p+Vector2(-49,-29),Vector2(98,41)),Color("f8cf88"),7,INK,2)
-	_oval(p+Vector2(0,-8),22,8,CREAM)
-	for dx in [-40,40]:
-		draw_line(p+Vector2(dx,-7),p+Vector2(dx,-52),INK,7)
-		if open:
-			_lamp(p+Vector2(dx*1.26,-25))
-	for j in 7:
-		_box(Rect2(p+Vector2(-52+15*j,-63),Vector2(16,30)),shade if j%2==0 else Color("fff2c9"),6,Color("9a4826"),1)
-	_box(Rect2(p+Vector2(-35,-55),Vector2(70,29)),shade,6,GOLD,2)
-	_label(p+Vector2(0,-41),Book.name_of(port) if open else "待开",18,CREAM)
+	if tea:
+		tea.stall(self,p,port,Book.name_of(port) if open else "待开",open)
+	else:
+		var shade := RED if open else Color("78574b")
+		_oval(p+Vector2(0,19),61,16,SHADOW)
+		_box(Rect2(p+Vector2(-45,-20),Vector2(90,47)),Color("ab5832"),8,INK,3)
+		_box(Rect2(p+Vector2(-49,-29),Vector2(98,41)),Color("f8cf88"),7,INK,2)
+		_oval(p+Vector2(0,-8),22,8,CREAM)
+		for dx in [-40,40]:
+			draw_line(p+Vector2(dx,-7),p+Vector2(dx,-52),INK,7)
+			if open:
+				_lamp(p+Vector2(dx*1.26,-25))
+		for j in 7:
+			_box(Rect2(p+Vector2(-52+15*j,-63),Vector2(16,30)),shade if j%2==0 else Color("fff2c9"),6,Color("9a4826"),1)
+		_box(Rect2(p+Vector2(-35,-55),Vector2(70,29)),shade,6,GOLD,2)
+		_label(p+Vector2(0,-41),Book.name_of(port) if open else "待开",18,CREAM)
 	if game and game.dirty.get(port,0)>0:
 		_icon("dirty_plate",p+Vector2(-13,-9),36)
 		_label(p+Vector2(14,-6),str(game.dirty[port]),19,CREAM,true)
@@ -485,6 +512,7 @@ func _stall(p: Vector2, port: String) -> void:
 func _served(ticket: int, port: String, food: String) -> void:
 	if Settings.low_motion or not is_inside_tree():
 		return
+	if tea: tea.deliveries[port] = clock
 	var target := Plan.point(board.cell_of(port))-Vector2(0,40)
 	for entry in ticket_boxes:
 		if entry.number==ticket:
@@ -505,9 +533,25 @@ func _served(ticket: int, port: String, food: String) -> void:
 	flight.tween_callback(pic.queue_free)
 
 
+func _platter_icons(items: Array, center: Vector2) -> void:
+	for i in items.size():
+		var offset := Vector2((i-0.5)*28,0)
+		if items.size()==3:
+			offset = [Vector2(0,-13),Vector2(-15,6),Vector2(15,6)][i]
+		_icon(items[i].item,center+offset,29)
+
+
+func _held_item(held: Vector2) -> void:
+	if game.platter:
+		draw_texture_rect(ART.tray,Rect2(held-Vector2(32,23),Vector2(64,60)),false)
+		_platter_icons(game.platter,held)
+	elif game.hand:
+		_icon(game.hand,held,32)
+
+
 func _actor() -> void:
 	var p := runner.motion_start if game.state=="moving" and Settings.low_motion else runner.pos
-	var kind := game.hand
+	var holding := not game.hand.is_empty() or not game.platter.is_empty()
 	var turn := posmod(roundi(atan2(runner.face.x,runner.face.y)*4.0/PI),8)
 	var pose := int(runner.stride*10) if runner.walking else 10
 	if runner.reach>0:
@@ -515,17 +559,24 @@ func _actor() -> void:
 	elif not runner.walking and fposmod(clock,3.7)>3.56:
 		pose = 11
 	const SCALE := 0.66
+	if not Settings.low_motion and not runner.walking and not holding and not game.carried and runner.reach<=0:
+		var sign_step := RunMode.album.gesture(RunMode.album.equipped_chef(),clock)
+		if sign_step[0]!=10:
+			pose = sign_step[0]
+			turn = posmod(turn+int(sign_step[1]),8)
 	var plate: Array = Palms.PLATE[turn][pose]
 	var held := p+Vector2(plate[0],plate[1])*SCALE-Vector2(0,7)
 	var behind := turn in [3,4,5]
 	_oval(p+Vector2(0,6),34,12,SHADOW)
 	_oval(p+Vector2(0,4),25,9,GOLD)
 	_oval(p+Vector2(0,4),21,7,Color("976138"))
-	if behind and kind:
-		_icon(kind,held,32)
-	draw_texture_rect_region(tray_sheet if kind else walking_sheet,Rect2(p-Vector2(56,148)*SCALE,Vector2(144,180)*SCALE),Rect2(pose*112,turn*140,112,140))
-	if not behind and kind:
-		_icon(kind,held,32)
+	if behind and holding:
+		_held_item(held)
+	draw_texture_rect_region(tray_sheet if holding or game.carried else walking_sheet,Rect2(p-Vector2(56,148)*SCALE,Vector2(144,180)*SCALE),Rect2(pose*112,turn*140,112,140))
+	if not behind and holding:
+		_held_item(held)
+	if game.carried and ART.has(game.carried):
+		draw_texture_rect(ART[game.carried],Rect2(p-Vector2(31,134),Vector2(62,62)),false)
 	if runner.flight:
 		var u: float = runner.flight.elapsed/0.28
 		_icon(runner.flight.food,runner.flight.from.lerp(runner.flight.to,u)-Vector2(0,35+sin(PI*u)*56),42)
@@ -604,7 +655,7 @@ func _customers() -> void:
 		draw_texture_rect_region(img,Rect2(foot-Vector2(40,106)*s,Vector2(96,120)*s),Rect2(frame*96,0,96,120))
 		var frac := clampf((t.until-game.orders.now)/t.wait,0,1)
 		var urgent := frac<0.15
-		var ready := game.ready_dish(t)
+		var ready: bool = game.matches_platter(t) if game.platter else (t.need.has(game.hand) if game.hand else not game.ready_dish(t).is_empty())
 		var active: bool = runner.ticket==t.number
 		var edge := RED if urgent else Color("3a9360") if ready else Color("9c5025")
 		_box(r,Color("ffe4cc") if urgent else Color("fff1ce"),14,GOLD if active else edge,4 if active or ready else 3)
@@ -613,7 +664,7 @@ func _customers() -> void:
 		for a in t.need.size():
 			var p := center+Vector2((a-(t.need.size()-1)*0.5)*d,1)
 			_icon(t.need[a],p,d)
-			var stock: int = game.reserve.get(t.need[a],0)
+			var stock: int = 0 if game.platter else game.reserve.get(t.need[a],0)
 			if stock:
 				var marker := p+Vector2(d*0.31,12)
 				draw_circle(marker,10,CREAM,true,-1,true)
@@ -624,7 +675,13 @@ func _customers() -> void:
 			_label(center+Vector2(-w/2+9,-30),str(t.sequence),20,GOLD,true)
 		if game.orders.pair_limit(t) and t.first>=0:
 			head = "%s %.1f秒"%["三拼" if t.pieces==3 else "双拼",maxf(0,game.orders.pair_limit(t)+t.first-game.orders.now)]
-		_label(center+Vector2(0,-25),head,mini(17,floori(w/6)),RED if urgent else TEAL)
+		var fs := 17
+		var font := get_theme_default_font()
+		var space := w-10
+		if board.kind=="ferry" and game.orders.stage.goal=="fresh" and t.sequence<=3: space -= 22
+		while fs>11 and font.get_string_size(head,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x>space:
+			fs -= 1
+		_label(center+Vector2((w-10-space)*.5,-25),head,fs,RED if urgent else TEAL)
 		var start := center+Vector2(-w/2+8,25)
 		_box(Rect2(start,Vector2(w-16,7)),INK,3)
 		_box(Rect2(start,Vector2(maxf(1,(w-16)*frac),7)),Color("e45427") if urgent else Color("eca337") if frac<0.5 else Color("389651"),3)
@@ -712,6 +769,9 @@ func pick(local: Vector2) -> Vector2i:
 
 
 func _frame_decor() -> void:
+	if tea and tea.theme=="sky":
+		tea.mist(self,0.0 if Settings.low_motion else clock)
+		return
 	if board.spec.map in ["snow","sky","bamboo"]:
 		Summit.detail(self,board,clock if not Settings.low_motion else 0.0,phase)
 		return
@@ -726,24 +786,20 @@ func _frame_decor() -> void:
 	if board.kind=="street":
 		for y in [0,1]:
 			var p := Plan.point(Vector2i(0,y))
-			draw_line(p-Vector2(0,29),p+Vector2(0,29),Color("652816"),20)
-			draw_line(p-Vector2(4,29),p+Vector2(-4,29),Color("d66226"),6)
+			Fit.piece(self,Fit.SCREEN,p-Vector2(0,15),122)
 		_lamp(Plan.point(Vector2i(0,1)))
 	elif board.spec.map=="yard":
 		for side in [-1,1]:
 			var p := Plan.point(Vector2i(7*side,3))
-			var f := Rect2(0,627,627,627)
-			draw_texture_rect_region(DECOR,Rect2(p-Vector2(40,74),Vector2(80,80)),f)
+			Fit.piece(self,Fit.FLOWERS,p-Vector2(0,20),86)
 	for s in [-1,1]:
 		var p := Plan.point(board.base+Vector2i(s*2,4)) if board.spec.map=="river" else Plan.point(Vector2i(s*4,-3))
-		draw_line(p,p-Vector2(0,36),INK,8)
 		_lamp(p-Vector2(0,28))
 	if board.spec.map=="river" and board.kind=="loft":
 		for s in [-1,1]:
 			for x in [s*7.52,s*9.48]:
 				var p := Plan.ANCHOR+Vector2(x,0.0)*CELL
-				draw_line(p-Vector2(0,28),p+Vector2(0,82),INK,10)
-				draw_line(p-Vector2(0,28),p+Vector2(0,82),LAMP,6)
+				Fit.strip(self,Fit.CABLE,p-Vector2(0,28),p+Vector2(0,82),86,70)
 				_lamp(p+Vector2(0,78))
 
 
@@ -775,18 +831,21 @@ func _show_transition() -> void:
 		_label(here+Vector2(0,41),"落脚点",21,color,true)
 
 
+func motion_phase() -> float:
+	if not game or game.state!="moving" or Settings.low_motion: return 0.0
+	return smoothstep(0.0,1.0,1.0-game.transition_left/Cook.SHIFT)
+
+
 func _draw() -> void:
 	if board==null:
 		return
+	fixture_light = Tea.floor_light(self) if tea else Color.WHITE
 	if terrain_only:
 		_deck()
 		return
-	phase = 0.0
-	if game and game.state=="moving":
-		phase = smoothstep(0.0,1.0,1.0-game.transition_left/Cook.SHIFT)
-	if Settings.low_motion and phase>0:
-		phase = 0.0
+	phase = motion_phase()
 	terrain_sprite.visible = phase<=0
+	terrain_sprite.self_modulate = Tea.floor_light(self) if tea else Color.WHITE
 	if phase>0:
 		_deck()
 	_frame_decor()
@@ -808,6 +867,8 @@ func _draw() -> void:
 	if runner:
 		objects.append([runner.pos.y,runner.pos,"actor",-1])
 	objects.sort_custom(func(a,b):return a[0]<b[0])
+	if tea:
+		tea.shadows(self,objects,board.ports)
 	ticket_boxes.clear()
 	if game and game.state=="live":
 		_customers()
@@ -824,6 +885,15 @@ func _draw() -> void:
 			Workshop.station(self,entry[1],key,board,game)
 		else:
 			_bank(entry[1],board.equipment_at(key),key,entry[3])
+	if game and game.guiding:
+		var key: String = game.lesson()[0]
+		if key:
+			var at := Plan.point(board.cell_of(key))-Vector2(0,14)
+			var lift := 0.0 if Settings.low_motion else 5.0*sin(clock*5)
+			draw_arc(at,39+lift,0,TAU,48,Color("185443"),8,true)
+			draw_arc(at,39+lift,0,TAU,48,GOLD,4,true)
+			var tip := at-Vector2(0,47+lift)
+			draw_colored_polygon(PackedVector2Array([tip,tip+Vector2(-13,-17),tip+Vector2(13,-17)]),GOLD)
 	if game and game.incoming:
 		Workshop.cargo(self,game)
 	if game and game.state=="warning":

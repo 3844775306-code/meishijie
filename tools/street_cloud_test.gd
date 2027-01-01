@@ -66,7 +66,7 @@ func go() -> void:
 	await panel._rank("daily")
 	for board in ["season","flavor"]:
 		var ranking = await c.street_request("rank",{"mode":board})
-		check(ranking.has("rows") and (ranking.has("points") if board=="season" else ranking.board.begins_with("v8_flavor_")),"新榜单 "+board)
+		check(ranking.has("rows") and (ranking.has("points") if board=="season" else ranking.board.begins_with("v10_flavor_")),"新榜单 "+board)
 		await panel._rank(board)
 	var slot := SaveManager.new_run()
 	panel.draw_page(3)
@@ -95,10 +95,10 @@ func go() -> void:
 	await get_tree().process_frame
 	for mode in ["daily","rush","flavor"]:
 		var session = await c.street_request("start",{"mode":mode,"stage":0})
-		check(session.has("ticket") and session.get("rules")==8,"新版开赛")
+		check(session.has("ticket") and session.get("rules")==10,"新版开赛")
 		var answer = await c.street_request("finish",{"mode":mode,"ticket":session.ticket,"elapsed":2,"events":[[1,1.3,1,0]]})
 		check(answer.has("error"),"拦截未完成的成绩")
 		var board = await c.street_request("rank",{"mode":mode})
-		check(board.board.begins_with("v8_") and not board.rows.any(func(row):return row.mine),"新旧榜隔离")
+		check(board.board.begins_with("v10_") and not board.rows.any(func(row):return row.mine),"新旧榜隔离")
 	if not failed: print("CLOUD OK ",count)
 	get_tree().quit(1 if failed else 0)

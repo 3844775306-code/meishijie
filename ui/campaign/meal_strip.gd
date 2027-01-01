@@ -27,7 +27,9 @@ func sync(value: Orders) -> void:
 	var next: Dictionary = list[i+1] if i+1<list.size() else {}
 	var seconds := orders.next_meal_in()
 	var alert := seconds<=Orders.Rush.NOTICE
-	var text := "%s %s · 第 %d/%d 波"%[here.clock,here.title,i+1,list.size()]
+	var minutes := floori(orders.service_minutes())
+	var time := "%02d:%02d"%[minutes/60,minutes%60]
+	var text := "%s %s · 第 %d/%d 波"%[time,here.title,i+1,list.size()]
 	var short := size.x<500
 	if alert:
 		var when := "%d 秒后"%ceili(seconds)
@@ -42,11 +44,11 @@ func sync(value: Orders) -> void:
 			text += "  先备"+Book.name_of(next.main)
 	elif next:
 		if short:
-			text = "%s %s %d/%d   下波 %s %d 单"%[here.clock,here.title,i+1,list.size(),next.title,next.size]
+			text = "%s %s %d/%d   下波 %s %d 单"%[time,here.title,i+1,list.size(),next.title,next.size]
 		else:
 			text += "    %s %d 单 · %d 秒后"%[next.title,next.size,ceili(seconds)]
 	else:
-		text += "    最后一波 · 余 %d 单"%(orders.total-orders.served)
+		text += "    最后一波 · 余 %d 单"%(orders.total-orders.settled())
 	if caption==text and current==i and warning==alert:
 		return
 	current = i

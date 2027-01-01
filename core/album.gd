@@ -1,5 +1,44 @@
 extends RefCounted
 ## 图鉴与解锁记录留在本机。联机只发送本局穿戴的主厨编号。
+# 同一套档案驱动收藏预览、闯关、营业和远端角色。动作只取现有骨骼姿势。
+const SPECIALS := [
+	"轻装快步 · 空手移速 +4%", "碧水回盘 · 洗盘速度 +12%",
+	"甜品快手 · 饮料甜筒 +9%", "竹影快刀 · 切配速度 +10%",
+	"紫苏旺火 · 炒炸速度 +6%", "金牌出餐 · 端盘移速 +7%"
+]
+const SIGN_NAMES := ["招手开席","点头致意","双跳欢呼","快刀连切","转身亮相","谢幕礼"]
+# 每格 0.12 秒，依次为帧号和相对转向。静置时只偶尔播放一次。
+const GESTURE := [
+	[[10,0],[12,0],[13,1],[12,0],[13,1],[12,0],[10,0]],
+	[[10,0],[11,0],[14,0],[14,0],[11,0],[10,0]],
+	[[10,0],[13,0],[13,1],[10,0],[13,-1],[13,0],[10,0]],
+	[[10,0],[12,1],[15,1],[12,1],[15,1],[12,1],[10,0]],
+	[[10,0],[1,1],[3,2],[5,3],[7,4],[9,5],[1,6],[3,7],[13,0],[10,0]],
+	[[10,0],[12,-1],[12,0],[14,0],[14,0],[12,0],[13,0],[10,0]]
+]
+
+static func gesture(index: int, seconds: float, preview := false) -> Array:
+	var tick := int(fposmod(seconds,1.85 if preview else 5.2)/0.12)
+	if not preview: tick -= 24
+	if index<0 or index>=GESTURE.size() or tick<0 or tick>=GESTURE[index].size(): return [10,0]
+	return GESTURE[index][tick]
+
+
+static func work_rate(index: int, kind: String) -> float:
+	match index:
+		1: return 1.12 if kind in ["sink","Sink"] else 1.0
+		2: return 1.09 if kind in ["ice","drink","DrinkMachine","IceCreamMachine"] else 1.0
+		3: return 1.10 if kind in ["board","CuttingBoard"] else 1.0
+		4: return 1.06 if kind in ["wok","fryer","Fryer","Fryer2","Wok"] else 1.0
+	return 1.0
+
+
+static func walk_rate(index: int, empty: bool, plated: bool) -> float:
+	if index==0 and empty: return 1.04
+	if index==5 and plated: return 1.07
+	return 1.0
+
+
 const CHEFS := ["原味主厨","青瓷围裙","莓果甜心","竹林小厨","暮色紫苏","金牌主厨"]
 const FLOORS := ["随章节","原木小馆","老巷茶楼","樱花食堂","美食夜市"]
 const COLORS := ["ffffff","57cbe0","f873a6","69c894","aa8df1","ffbc41"]

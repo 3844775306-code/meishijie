@@ -194,7 +194,7 @@ func _build_live_ui() -> void:
 	forecast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	forecast.add_theme_color_override("font_color", Color("fff8dd"))
 	forecast.add_theme_color_override("font_outline_color", Color("452718"))
-	forecast.add_theme_constant_override("outline_size", 5)
+	forecast.add_theme_constant_override("outline_size", 3)
 	forecast.add_theme_font_size_override("font_size", 15)
 	forecast.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(forecast)
@@ -623,7 +623,7 @@ func _build_wheel() -> void:
 	wheel_tip.add_theme_font_size_override("font_size", 13)
 	wheel_tip.add_theme_color_override("font_color", UIStyle.INK)
 	wheel_tip.add_theme_color_override("font_outline_color", Color(1, 0.99, 0.96, 1))
-	wheel_tip.add_theme_constant_override("outline_size", 4)
+	wheel_tip.add_theme_constant_override("outline_size", 2)
 	wheel_tip.text = "拖着扔"
 	wheel_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wheel.add_child(wheel_tip)
@@ -705,6 +705,8 @@ func _on_wheel_input(event: InputEvent) -> void:
 		_move_knob(off)
 		# 距离放在手指上方。触屏按住轮盘时，手指正好遮住中心。
 		wheel_tip.text = "松手扔%d格" % player.throw_steps() if player.charge_power > 0.02 else "拖动瞄准"
+		if Net.is_online() and player.actions and player.actions.partner_at(player.throw_cell(player.throw_steps())):
+			wheel_tip.text = "松手传给搭档"
 		wheel.accept_event()
 
 
@@ -1282,13 +1284,7 @@ func _on_coin_fly(at: Vector2, amount: int) -> void:
 
 ## 钱数被"敲"了一下：放大再回弹
 func _pop_money() -> void:
-	if money_label == null or Settings.low_motion:
-		return
-	var target: Label = money_label
-	target.pivot_offset = target.size * 0.5
-	var tw := create_tween()
-	tw.tween_property(target, "scale", Vector2(1.18, 1.18), 0.08)
-	tw.tween_property(target, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK)
+	if money_label: UIStyle.pop_number(money_label,.15)
 
 
 func _on_hand(item: ItemDef) -> void:

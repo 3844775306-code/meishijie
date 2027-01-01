@@ -173,7 +173,7 @@ func _pack() -> Dictionary:
 		"done": GameState.orders_done, "lost": GameState.orders_lost, "revenue": GameState.day_revenue,
 		"coop": main.coop.pack(), "snacks": main.snacks.pack(), "special": GameState.special_line(),
 		"forecast": RunMode.challenge.forecast if RunMode.challenge.co_op else (main.wave_caption if main.service_plan else GameState.life.headline(main.time_left)),
-		"joint": RunMode.challenge.joint, "wave": RunMode.challenge.wave, "duration": main.day_duration, "outage": GameState.life.outage_left,
+		"turnover":RunMode.challenge.revenue, "quota":RunMode.challenge.goal, "shop_goal":main.service_quota, "joint": RunMode.challenge.joint, "wave": RunMode.challenge.wave, "duration": main.day_duration, "outage": GameState.life.outage_left,
 		"broken": GameState.life.breakdown, "xp": GameState.plan.xp, "failed": GameState.failed}
 
 
@@ -235,7 +235,7 @@ func _on_throw(peer: int, origin: Vector2, direction: Vector2, steps: int, hand_
 		_send_hand(peer, item)
 		return
 	var n := clampi(steps, 1, 5)
-	var cell: Vector2i = preload("res://scenes/islands.gd").cell_of(origin + Vector2(0, 26) + direction.normalized() * 64.0 * float(n))
+	var cell: Vector2i = main.actions.assisted_cell(origin + Vector2(0, 26), direction, n, peer)
 	main.actions.throw_remote(peer, item, origin, cell)
 
 
@@ -331,7 +331,13 @@ func _on_snapshot(d: Dictionary) -> void:
 	main.orders.personal = int(d.get("personal", 0))
 	main.refresh_clock()
 	if RunMode.challenge.co_op:
-		hud.set_special("第 %d 波 · 送达 %d/20 · 合做 %d/2 · 零跑单"%[int(d.get("wave",0))+1,d.done,int(d.get("joint",0))])
+		RunMode.challenge.revenue = int(d.get("turnover",0))
+		RunMode.challenge.goal = maxi(1,int(d.get("quota",1)))
+		hud.set_time(minf(1.0,float(RunMode.challenge.revenue)/RunMode.challenge.goal),RunMode.challenge.progress())
+		hud.set_special("第 %d 波 · 送达 %d/20 · 合做 %d"%[int(d.get("wave",0))+1,d.done,int(d.get("joint",0))])
+	elif int(d.get("shop_goal",0))>0:
+		hud.set_time(minf(1.0,float(GameState.day_revenue)/d.shop_goal),"营业额 ¥%d / %d"%[GameState.day_revenue,d.shop_goal])
+		hud.set_special(d.special)
 	elif main.voyage:
 		hud.set_special("%s · 送达 %d · 跑单 %d" % [main.voyage.spec.title,d.done,d.lost])
 	else:

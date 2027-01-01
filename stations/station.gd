@@ -1580,7 +1580,8 @@ func _stars() -> String:
 func _speed() -> float:
 	# 与主线相同的备餐时长。老营业断点和竞技对战保留原速度。
 	var paced: bool = RunMode.challenge.paced_shift or RunMode.challenge.mode in ["rush","tour"]
-	return GameState.station_speed(String(name))/(0.65 if paced else 1.0)
+	var bonus := RunMode.album.work_rate(RunMode.specialist(),String(name))
+	return bonus*GameState.station_speed(String(name))/(0.65 if paced else 1.0)
 
 
 func _refresh() -> void:

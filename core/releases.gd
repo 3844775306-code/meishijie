@@ -12,9 +12,9 @@ FmTqsL/5KqoTnWsE+esUPela3a1+UX7lqp59R1s0+Zqb1T3xocyhPZXCVGiKK5uM
 8RjmuBUTA8Yn0KPQFhfSCP+BPZJyBnMM7YHMROfuf4N9AgMBAAE=
 -----END PUBLIC KEY-----
 """
-const BUILD := 1500
+const BUILD := 1600
 const INSTALL := preload("res://core/package_installer.gd")
-const VERSION := "0.15.0-test"
+const VERSION := "0.16.0-test"
 var policy := {}
 var code := ""
 var blocked := ""

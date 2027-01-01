@@ -359,10 +359,7 @@ async function run() {
               }
               mark = logs.length;
               ready = 0;
-              if (key==='swap') {
-                if (!touch) throw Error('Run --journey with --touch for hand swapping');
-                await press(w-237,h-80);
-              } else {
+              {
                 const relocated = rearrange && key==='s0';
                 const [x,y] = relocated ? [-3,-1] : [dx,dy];
                 if (key.startsWith('ticket_')) {

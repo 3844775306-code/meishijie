@@ -147,7 +147,7 @@ func _process(_d: float) -> void:
 	if ws.get_ready_state()!=WebSocketPeer.STATE_OPEN:
 		return
 	if not sent:
-		ws.send_text(JSON.stringify({"token":RunMode.cloud.token,"v":8}))
+		ws.send_text(JSON.stringify({"token":RunMode.cloud.token,"v":9}))
 		sent = true
 	while ws and ws.get_available_packet_count():
 		var m = JSON.parse_string(ws.get_packet().get_string_from_utf8())
@@ -346,7 +346,7 @@ func tick(game,round_data) -> void:
 		wrong += 1
 		send("wrong")
 	round_data.elapsed = clock/1000.0
-	if round_data.arena_version==8: round_data.preview(game)
+	if round_data.arena_version>=8: round_data.preview(game)
 	game.time_left = 120.0-round_data.elapsed
 	game.refresh_clock()
 	while tickets and game.orders.can_spawn():
@@ -486,7 +486,7 @@ func draw() -> void:
 		row = menu._row(h.list)
 		menu._action(row,"允许好友观战 "+("✓" if allow else "×"),toggle)
 		menu._action(row,"上局战报 ×4",watch.bind("replay",""))
-		h.note("双人闯关限时 210 秒，零跑单交齐 20 单，其中 2 单须两人分别交菜。排位和周末杯使用轮换图。对战 120 秒，厨房会收到薯条、鸡块、冰可乐、番茄炒蛋。电脑局不计排位。\n送达 +100，12 秒内 +20，双份 +30，每五连 +50。\n跑单 −30，烧焦 −15，错送 −10。乱斗每 12 秒可用技能。\n冰封 5 秒、旺火 8 秒、加塞两单、蒸汽、护盾、土豆减速、三单双倍、清理焦糊。")
+		h.note("双人闯关共 20 单，整批营业额达标过关。合做拼单有额外奖励。排位和周末杯使用轮换图。对战 120 秒，厨房会收到薯条、鸡块、冰可乐、番茄炒蛋。电脑局不计排位。\n送达 +100，12 秒内 +20，双份 +30，每五连 +50。\n跑单 −30，烧焦 −15，错送 −10。乱斗每 12 秒可用技能。\n冰封 5 秒、旺火 8 秒、加塞两单、蒸汽、护盾、土豆减速、三单双倍、清理焦糊。")
 	elif page==1:
 		var input = h.entry("输入店主编号")
 		input.max_length = 8

@@ -42,7 +42,7 @@ func activate() -> bool:
 		if added:
 			spec.id = row.id
 			spec.chapter = row.layout
-			spec.learn = "根据窗口位置摆好厨具，留意客流预警"
+			spec.learn = "开灶后可搬空闲厨具，留意客流预警"
 			spec.erase("second_at")
 		for field in ["title","orders","seconds","patience","span","menu"]:
 			spec[field] = row[field]

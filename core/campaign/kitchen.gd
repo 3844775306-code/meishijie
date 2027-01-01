@@ -18,12 +18,13 @@ var index: int
 var state := "live"
 var practice := false
 var transition_left := 0.0
+var chef := -1
+var carried := ""
+var origin := -1
 var hand := ""
-var pocket := ""
+var platter := []
 var hand_stack := 0
-var pocket_stack := 0
 var hand_sent := false
-var pocket_sent := false
 var clean := 0
 var dirty := {}
 var stoves := {}
@@ -46,7 +47,6 @@ func start(n: int, layout: Dictionary, training := false, variant := 0, perks :=
 	boosts = perks
 	if boosts:
 		orders.stage = orders.stage.duplicate(true)
-		orders.stage.seconds += boosts.seconds
 		orders.patience_bonus = boosts.patience
 		orders.extended = boosts.extend
 	if drill>=0:
@@ -69,7 +69,7 @@ func start(n: int, layout: Dictionary, training := false, variant := 0, perks :=
 
 
 func empty() -> Dictionary:
-	return {"item":"","sent":false,"parts":[],"time":0.0,"full":0.0,"burn":0.0,"limit":0.0,"to":"","batch":false,"stack":0}
+	return {"item":"","extra":[],"sent":false,"parts":[],"time":0.0,"full":0.0,"burn":0.0,"limit":0.0,"to":"","batch":false,"stack":0}
 
 
 func message(text: String, lifetime := 1.65) -> void:
@@ -81,19 +81,63 @@ func active() -> bool:
 	return state in ["live","warning"]
 
 
-func swap() -> void:
-	if not active():
-		return
-	var held := hand_stack
-	hand_stack = pocket_stack
-	pocket_stack = held
-	var old := hand
-	var marked := hand_sent
-	hand = pocket
-	hand_sent = pocket_sent
-	pocket = old
-	pocket_sent = marked
-	Sfx.play(&"paper",-12.0)
+func return_tool() -> void:
+	if carried:
+		placement.gear[origin] = carried
+		carried = ""
+		origin = -1
+
+
+func movable_slot(key: String) -> bool:
+	return stoves.has(key) and not plan.fixed.has(key) and key.begins_with("s")
+
+
+func busy_slot(key: String) -> bool:
+	var s: Dictionary = stoves[key]
+	return s.item!="" or not s.parts.is_empty() or s.time>0 or s.to!="" or incoming.has(key)
+
+
+func move_tool(key: String) -> bool:
+	if state!="live":
+		message("等岛台停稳再搬动")
+		return false
+	if hand or platter:
+		message("先放下手里的东西，再搬厨具")
+		return false
+	if not movable_slot(key):
+		message("走到空台旁放下，或点原位放回" if carried else "走到岛台厨具旁再搬，固定工位不能搬")
+		return false
+	var slot := int(key.substr(1))
+	var kind: String = placement.gear[slot]
+	if busy_slot(key):
+		message("先取走食物，等工位空闲")
+		return false
+	if not carried:
+		if not kind:
+			message("这里是空台")
+			return false
+		origin = slot
+		carried = kind
+		placement.gear[slot] = ""
+		message("搬起"+Book.name_of(carried)+" · 点空台放下")
+	else:
+		if kind:
+			message("请找空台，不能覆盖其他厨具")
+			return false
+		placement.gear[slot] = carried
+		# 台位编号随机关转场。不能把唯一设备留在下一幕够不到的位置。
+		for phase in range(orders.wave,orders.stage.phases.size()):
+			var probe := Plan.new()
+			probe.setup(index,phase,placement)
+			if probe.verify():
+				placement.gear[slot] = ""
+				message("这台厨具换幕后够不到，请换个空位")
+				return false
+		message("已放下"+Book.name_of(carried))
+		carried = ""
+		origin = -1
+	Sfx.play(&"lift",-10)
+	return true
 
 
 func _give(id: String, transferred := false, stack := 0) -> void:
@@ -128,6 +172,12 @@ func label(key: String) -> String:
 		return "交互"
 	var kind := plan.equipment_at(key)
 	var s: Dictionary = stoves.get(key,empty())
+	if platter:
+		if plan.ports.has(key): return "整盘送"
+		return "拆餐" if kind=="tray" and not s.item else "端盘中"
+	if kind=="tray" and s.item:
+		if hand: return "拼盘" if _can_stack(s,hand) else "已占用"
+		if s.extra: return "端整盘"
 	if plan.ports.has(key):
 		if not hand:
 			if dirty.get(key,0)>0:
@@ -164,12 +214,14 @@ func label(key: String) -> String:
 
 
 func can_receive(key: String, item: String) -> bool:
-	if not item or not key or plan.ports.has(key) or key=="bin":
+	if platter or not item or not key or plan.ports.has(key) or key=="bin":
 		return false
 	var kind := plan.equipment_at(key)
 	var s: Dictionary = stoves.get(key,empty())
-	if s.time>0 or s.item or incoming.has(key):
+	if s.time>0 or incoming.has(key):
 		return false
+	if s.item:
+		return kind=="tray" and _can_stack(s,item)
 	if kind in ["tray",""]:
 		return true
 	if kind=="sink":
@@ -185,7 +237,89 @@ func other_end(key: String) -> String:
 	return "sendR" if key=="sendL" else "sendL"
 
 
+# 普通空台仍只收一件。托盘的首件沿用 item，后两件各自记录是否走过传菜机关。
+func _finished(id: String) -> bool:
+	var food := StationLibrary.find_item(id)
+	return food!=null and food.price>0 and not food.needs_plate
+
+
+func _can_stack(s: Dictionary, id: String) -> bool:
+	return s.extra.size()<2 and _finished(s.item) and _finished(id)
+
+
+func _use_tray(key: String, s: Dictionary) -> bool:
+	if platter:
+		if s.item:
+			message("请找空托盘拆餐，或点匹配的订单整盘送出")
+			return false
+		# 拆餐取最上面的一份，其余原样放回，防止客人离开后整盘卡在手里。
+		var top: Dictionary = platter.pop_back()
+		_give(top.item,top.sent)
+		var first: Dictionary = platter.pop_front()
+		s.item = first.item
+		s.sent = first.sent
+		s.extra = platter
+		platter = []
+		message("已取下一份，其余留在托盘")
+	elif hand:
+		if not s.item:
+			s.item = hand
+			s.sent = hand_sent
+			s.stack = hand_stack
+		elif _can_stack(s,hand):
+			s.extra.append({"item":hand,"sent":hand_sent})
+		else:
+			message("托盘已满" if s.extra.size()>=2 else "拼盘只收可以直接上桌的成品")
+			return false
+		_give("")
+		if _finished(s.item):
+			message("拼盘 %d/3 · 再放成品，空手端走"%(1+s.extra.size()))
+	elif s.extra:
+		platter = [{"item":s.item,"sent":s.sent}]
+		platter.append_array(s.extra)
+		stoves[key] = empty()
+		message("整盘送给同一桌 · 点空托盘可拆餐")
+	elif s.item:
+		_give(s.item,s.sent,s.stack)
+		stoves[key] = empty()
+	else:
+		message("托盘可拼 2 至 3 份成品，一次送齐同一桌")
+		return false
+	return true
+
+
+func matches_platter(t: Dictionary) -> bool:
+	if not platter or t.need.size()!=platter.size(): return false
+	var needs: Array = t.need.duplicate()
+	for dish in platter:
+		if not needs.has(dish.item): return false
+		needs.erase(dish.item)
+	return true
+
+
+func _serve_platter(port: String, number: int) -> bool:
+	# 先核对全盘（包含重复菜），再逐道交付到同一张小票，只结一次账。
+	var target := {}
+	for t in orders.live:
+		if t.port!=port or (number and t.number!=number) or not matches_platter(t): continue
+		if target.is_empty() or (target.first<0 and t.first>=0):
+			target = t
+	if not target:
+		orders.wrong()
+		message("拼盘与这桌不符 · 连击中断，点空托盘可拆餐")
+		return false
+	for dish in platter:
+		orders.deliver(port,dish.item,dish.sent,target.number)
+		if StationLibrary.find_item(dish.item).on_plate:
+			dirty[port] = dirty.get(port,0)+1
+	platter.clear()
+	message("整盘送齐 · "+orders.last_result)
+	Sfx.play(&"coin",-9.0)
+	return true
+
+
 func use_station(key: String) -> bool:
+	if carried: return move_tool(key)
 	if not active() or not key or not plan.at.values().has(key):
 		return false
 	var kind := plan.equipment_at(key)
@@ -195,6 +329,10 @@ func use_station(key: String) -> bool:
 	var did := false
 	if plan.ports.has(key):
 		did = _serve(key)
+	elif kind=="tray":
+		did = _use_tray(key,s)
+	elif platter:
+		message("点同一桌整盘送出，或点空托盘拆餐")
 	elif kind=="pedal":
 		flipped = not flipped
 		message("已换向 · 上线向左，下线向右" if flipped else "已换向 · 上线向右，下线向左")
@@ -226,14 +364,14 @@ func use_station(key: String) -> bool:
 		message("送往这里的食物还在路上",0.85)
 	elif s.item:
 		if hand:
-			message("手里有东西，先换手或放到空台")
+			message("手里有东西，先放到空台或托盘")
 		else:
 			_give(s.item,s.sent,s.stack)
 			if s.batch:
 				_store_batch(s.item)
 			stoves[key] = empty()
 			did = true
-	elif kind in ["tray",""]:
+	elif kind=="":
 		if hand:
 			s.item = hand
 			s.stack = hand_stack
@@ -281,7 +419,7 @@ func use_station(key: String) -> bool:
 			message("空手去交过餐的窗口拿脏盘")
 	elif plan.fixed.has(key):
 		if hand:
-			message("可以先换手，再取料")
+			message("先放下手里的东西，再取料")
 		elif refill.get(key,0.0)>0:
 			message("吊篮在路上",0.8)
 		else:
@@ -361,7 +499,7 @@ func _cook(key: String, kind: String, s: Dictionary) -> bool:
 	return true
 
 
-## 只有从设备取出本锅成品时，才产生额外份数。托盘、换手、转送都不会重复计入。
+## 只有从设备取出本锅成品时，才产生额外份数。托盘、暂存、转送都不会重复计入。
 ## 带盘的菜先存裸餐，实际交付才扣盘。每道菜只保温一锅的余量。
 func _store_batch(id: String) -> void:
 	if not reserve.has(id):
@@ -393,13 +531,14 @@ func stocked_ticket(port: String) -> int:
 
 
 func serve_ticket(port: String, number: int) -> bool:
+	if carried: return false
 	if not active():
 		return false
 	var t := orders.find_ticket(number)
 	if not t or t.port!=port:
 		message("这桌已离开")
 		return false
-	if hand:
+	if hand or platter:
 		var did := _serve(port,number)
 		_check_state()
 		return did
@@ -427,9 +566,10 @@ func dirty_count() -> int:
 
 
 func _serve(key: String, number := 0) -> bool:
+	if platter: return _serve_platter(key,number)
 	if not hand:
 		if dirty.get(key,0)>0:
-			# 两窗共用回盘槽，拿走的一摞可以换手、暂放或转送。
+			# 两窗共用回盘槽，拿走的一摞可以暂放或转送。
 			_give("dirty_plate",false,dirty_count())
 			dirty.clear()
 			message("取回 %d 个脏盘，送到水槽一起洗"%hand_stack)
@@ -463,8 +603,9 @@ func _advance_stoves(dt: float) -> void:
 			var speed := 1.0
 			if boosts and key.begins_with("s"):
 				speed = boosts.get(plan.equipment_at(key),1.0)*boosts.all
-				if boosts.late and orders.left()<20: speed *= 2
+				if boosts.late and orders.total-orders.settled()<=4: speed *= 2
 				if boosts.outage and orders.now>=32 and orders.now<47: speed *= 0.5
+			if chef>=0 and not plan.fixed.has(key): speed *= RunMode.album.work_rate(chef,plan.equipment_at(key))
 			s.time = maxf(0.0,s.time-dt*speed)
 			if s.time<=0:
 				if s.to:
@@ -481,7 +622,7 @@ func _advance_stoves(dt: float) -> void:
 				Sfx.play(&"done",-12.0)
 		elif s.to:
 			_depart(key,s)
-		elif s.burn>0:
+		elif s.burn>0 and not guiding:
 			if boosts.get("safe_fry",false) and key.begins_with("s") and plan.equipment_at(key)=="fryer": continue
 			s.burn = maxf(0.0,s.burn-dt*float(boosts.get("burn",1.0)))
 			if s.burn<=0:
@@ -495,11 +636,13 @@ func _check_state() -> void:
 	if not active():
 		return
 	if orders.failure and not practice:
+		return_tool()
 		state = "lost"
 		Sfx.play(&"lost",-8.0)
 		return
 	if state=="warning" or not orders.wave_complete():
 		return
+	return_tool()
 	if orders.wave+1 < orders.stage.phases.size():
 		next_plan = Plan.new()
 		next_plan.setup(index,orders.wave+1,placement)
@@ -520,16 +663,32 @@ func continue_practice() -> void:
 	_check_state()
 
 
+var guiding := false
+
+
+# 每一步都由实际手持物与工位决定，放错台或移动厨具后也能接着学。
+func lesson() -> Array:
+	if platter: return ["","点空托盘拆餐，取出一份薯条"]
+	if carried: return ["s%d"%origin,"点原位放回厨具"]
+	if hand=="fries": return [plan.ports.front(),"5/5 点北窗送餐 · 半程内有小费"]
+	if hand=="strip": return ["s%d"%placement.gear.find("fryer"),"4/5 点炸锅，下锅炸薯条"]
+	if hand=="potato": return ["s%d"%placement.gear.find("board"),"2/5 点切板，把土豆切条"]
+	for machine in ["fryer","board"]:
+		var key := "s%d"%placement.gear.find(machine)
+		var s: Dictionary = stoves[key]
+		if s.item:
+			if s.time>0: return [key,"等绿条走满，再点一次取出"]
+			return [key,"4/5 点炸锅取薯条" if machine=="fryer" else "3/5 再点切板拿薯条坯"]
+	return ["potato","1/5 点土豆箱取料 · 首单耐心暂停"]
+
+
 func tick(dt: float) -> void:
 	note_left = maxf(0.0,note_left-dt)
-	if active() or state=="moving":
+	if guiding and orders.served>0:
+		guiding = false
+		message("首单完成！第二份已保温，空手点下一张薯条订单送餐。" if reserve.get("fries",0)>0 else "首单完成！看订单继续出餐。",5.5)
+	if not guiding and (active() or state=="moving"):
 		orders.now += dt
-		if orders.left()<=0 and not practice:
-			orders.fail("营业时间到，已交齐 %d / %d 单。趁低谷备好下一波的主菜。"%[orders.served,orders.total])
-			if state=="moving":
-				_change_deck()
-			_check_state()
-			return
 	if state=="moving":
 		transition_left = maxf(0.0,transition_left-dt)
 		if transition_left<=0:
@@ -546,10 +705,10 @@ func tick(dt: float) -> void:
 			Sfx.play(&"lift",-8.0)
 		return
 	orders.arrivals_due(plan.ports)
-	var hint := "试试先看剩余耐心，再决定出餐顺序。"
-	if orders.stage.has("plates") and clean==0:
-		hint = "盘架已空，记得及时洗回脏盘。"
-	orders.expire(hint)
+	var missed := orders.missed
+	orders.expire()
+	if missed!=orders.missed:
+		message("跑单断连 · 营业额已达标，继续收尾" if orders.earned()>=orders.quota else "跑单断连 · 还差 ¥%d，可用快单追回"%(orders.quota-orders.earned()),2.5)
 	_check_state()
 
 

@@ -1,7 +1,8 @@
 extends Control
 ## 当前工序直接决定食材状态，切换菜品和断点续玩都能立即重建。
 const BROWN := Color("673b26")
-const PEARL := Color("432726")
+const Tea := preload("res://ui/tea_model.gd")
+var tea: Tea
 const IVORY := Color("fff1cb")
 const PEACH := Color("ffb641")
 const RED := Color("cb4f32")
@@ -15,8 +16,25 @@ func setup(model, food: String) -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	line = model
 	id = food
+	if tea:
+		tea.queue_free()
+		tea = null
+	if id=="milk_tea":
+		tea = Tea.new()
+		add_child(tea)
+		tea.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+		_sync_tea()
 	_phase = 0
 	queue_redraw()
+
+
+func _sync_tea() -> void:
+	var job: Dictionary = line.for_dish(id)
+	var order: Dictionary = job.get("order",{})
+	if job.is_empty() and line.amount(id):
+		var portions: Array = line.parcels.get(id,[])
+		if portions: order = portions.front().get("order",{})
+	tea.sync(order,prepared_steps(),job.get("cooking",false),_phase)
 
 
 func prepared_steps() -> int:
@@ -32,6 +50,7 @@ func _process(delta: float) -> void:
 	if _wait <= 0:
 		_wait = 1.0 / 24.0 if not Settings.low_motion else 0.20
 		_phase = _phase + _wait if not Settings.low_motion else 0.0
+		if tea: _sync_tea()
 		if not line.for_dish(id).is_empty():
 			queue_redraw()
 
@@ -44,6 +63,7 @@ func _draw() -> void:
 	draw_set_transform(size * 0.5, 0, Vector2.ONE * factor)
 	_ellipse(Vector2(2, 54), Vector2(58, 11), Color("72452732"))
 	var job: Dictionary = line.for_dish(id)
+	if job.is_empty() and tea: return
 	if job.is_empty():
 		var item := StationLibrary.find_item(StringName(id))
 		draw_texture_rect(item.icon, Rect2(-73, -73, 146, 146), false)
@@ -56,7 +76,7 @@ func _draw() -> void:
 	if job.cooking:
 		p = clampf(float(job.t) / maxf(0.01, float(line.step(job)[1])), 0, 1)
 	match id:
-		"milk_tea": _tea(job, done, p)
+		"milk_tea": pass
 		"jianbing": _pancake(job, done, p)
 		_:
 			var cart := preload("res://core/snack_art.gd").icon(line.FOOD[id].cart)
@@ -75,47 +95,6 @@ func _ellipse(c: Vector2, radii: Vector2, color: Color) -> void:
 	for i in 40:
 		poly.append(c + Vector2.from_angle(TAU * i / 40.0) * radii)
 	draw_colored_polygon(poly, color)
-
-
-func _tea(job: Dictionary, step: int, p: float) -> void:
-	var x := (sin(_phase * 22) * 4.0) if job.cooking and not Settings.low_motion else 0.0
-	var offset := Vector2(x, 0)
-	var level := 0.48 if step == 0 else (0.72 if step == 1 else 0.88)
-	var rim := -51.0
-	for layer in 2:
-		var thick := 4.0 * layer
-		var outline := PackedVector2Array([Vector2(-46 + thick, rim), Vector2(46 - thick, rim), Vector2(34 - thick, 56 - thick), Vector2(-34 + thick, 56 - thick)])
-		for i in outline.size():
-			outline[i] += offset
-		draw_colored_polygon(outline, BROWN if layer == 0 else Color("fff4d9"))
-	var top := 52 - 100 * level
-	var tea := Color("d58c54")
-	var sugar: Array = job.order.get("糖度", [])
-	if step >= 1 and sugar.has("全糖"):
-		tea = Color("ad683c")
-	draw_colored_polygon(PackedVector2Array([offset + Vector2(-38, top), offset + Vector2(38, top), offset + Vector2(30, 51), offset + Vector2(-30, 51)]), tea)
-	_ellipse(offset + Vector2(0, top), Vector2(38, 6), Color("f4c381"))
-	if step >= 2:
-		var ice: Array = job.order.get("冰量", [])
-		var count := 0 if ice.has("去冰") else (2 if ice.has("少冰") else 4)
-		for n in count:
-			var a := offset + Vector2(-25 + n * 15, top + 2 + n % 2 * 8)
-			draw_style_box(UIStyle.card(Color("e5fffa"), 4, Color("81bcbe"), 2), Rect2(a, Vector2(13, 14)))
-	if step >= 3:
-		var mix: Array = job.order.get("加料", [])
-		for i in 11:
-			var dot := offset + Vector2(-24 + i % 6 * 9 + (i / 6) * 5, 44 - i / 6 * 10)
-			if mix.has("椰果"):
-				draw_rect(Rect2(dot - Vector2(4, 4), Vector2(7, 8)), IVORY)
-			else:
-				draw_circle(dot, 4.5, Color("8d3027") if mix.has("红豆") else PEARL)
-				draw_circle(dot - Vector2(1, 1), 1.2, Color("e5ad87"))
-	draw_line(offset + Vector2(-33, -22), offset + Vector2(-29, 18), Color("fff3cdaa"), 5)
-	_ellipse(offset + Vector2(0, rim), Vector2(46, 7), BROWN)
-	_ellipse(offset + Vector2(0, rim), Vector2(41, 4), IVORY)
-	if p > 0:
-		draw_style_box(UIStyle.card(RED, 5), Rect2(offset + Vector2(-49, rim - 7), Vector2(maxf(1, 98 * p), 14)))
-		draw_circle(offset + Vector2(-49 + 98 * p, rim), 6, PEACH)
 
 
 func _pancake(job: Dictionary, step: int, p: float) -> void:

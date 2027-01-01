@@ -89,6 +89,10 @@ func advance(delta: float, play := true) -> void:
 		_reset_walk()
 		return
 	var carrying: bool = gs.hand != null
+	# 客机在移动时可能收到房主的空手快照。重新规划已失效的送餐任务。
+	if not carrying and not task.has("source"):
+		_cancel()
+		return
 	var dest := String(task.target if carrying else task.source)
 	if carrying:
 		if gs.hand.needs_plate:
@@ -152,6 +156,19 @@ func _next() -> Dictionary:
 	var guests: Array = m.orders.customers.filter(func(g): return g.active and not g.served)
 	guests.sort_custom(func(a, b): return _cost(a) < _cost(b))
 	jobs.guests = guests
+	# 员工跳过亲送单，试玩角色本人可以拿走这些成品。
+	# 否则当锅里的成品只剩亲送客需要时，AI 会一直等到客人离开。
+	for guest in guests:
+		if not guest.ticket.get("manual",false):
+			continue
+		for dish in guest.pending_items():
+			if StationLibrary.is_snack(dish.id):
+				continue
+			var ready = dish if jobs._source(dish) else jobs._preplate(dish)
+			var source = jobs._source(ready)
+			var dest = _window(dish)
+			if source and dest and (not ready.needs_plate or gs.plates_clean>0):
+				return jobs._task("serve",source,stations[dest],ready.id)
 	var deliver := jobs._serve()
 	if deliver:
 		return deliver

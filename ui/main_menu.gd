@@ -17,6 +17,8 @@ var _extras := Control.new()
 var _sound: Button
 var _preferences: Button
 var _more: Button
+var _exit_app: Button
+var _unfold: Tween
 var _volume := 0.85
 var _showing_modes := false
 var _primary: Button
@@ -57,6 +59,10 @@ func _ready() -> void:
 	Art.icon_button(_preferences,Art.OPTIONS,"设置")
 	_more = _card.action(_card,"更多玩法",Rect2(0,0,143,52),_toggle_more,false,21)
 	Art.skin(_more,Art.JADE)
+	if not OS.has_feature("web"):
+		_exit_app = _card.action(_card,"退出游戏",Rect2(0,0,107,46),_on_quit,false,16)
+		Art.skin(_exit_app,Art.WOOD)
+		_exit_app.hide()
 	RunMode.releases.changed.connect(_update_label)
 	_update_label()
 	_build_buttons()
@@ -107,6 +113,14 @@ func _sound_icon() -> void:
 func _toggle_more() -> void:
 	_showing_modes = not _showing_modes
 	_extras.visible = _showing_modes
+	if _exit_app: _exit_app.visible = _showing_modes
+	if _unfold: _unfold.kill()
+	_extras.scale = Vector2.ONE
+	if _showing_modes and not Settings.low_motion:
+		_extras.pivot_offset = Vector2(200,0)
+		_extras.scale.y = 0.91
+		_unfold = _extras.create_tween()
+		_unfold.tween_property(_extras,"scale:y",1.0,0.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	_more.text = "主线旅程" if _extras.visible else "更多玩法"
 	for child in _body.get_children():
 		if child!=_extras: child.visible = not _extras.visible
@@ -179,26 +193,119 @@ func _build_more() -> void:
 	Art.frame(_extras,Rect2(9,10,382,451),Art.PAPER)
 	Art.frame(_extras,Rect2(78,-22,244,55),Art.JADE)
 	_card.text(_extras,"更多玩法",Rect2(78,-25,244,55),23,Art.CREAM)
-	var note := "街坊小厨   ·   新店开张"
+
+	# 存档摘要只属于经营。整张卡进入选档或开店，绝不替玩家选最近一档。
+	var can_open := _playable or RunMode.campaign.has_mode(3)
+	var title := "继续营业" if _playable else "开张营业"
+	var summary := "经营小店 · 招募帮手"
 	if _playable:
-		var last: Dictionary = alive[0]
-		note = "%s  ·  第 %d 天  ·  %s" % [last.store, last.day, STAGES.get(last.stage, "营业中")]
-	_card.text(_extras,note,Rect2(19,42,362,49),19)
-	var actions := [["继续营业" if _playable else "开张营业",_gate.bind(3,_on_continue),3],
-		["双人联机",_gate.bind(6,_on_net),6],["百味人生",_gate.bind(9,_flavor),9],
-		["竞技大厅",_street,0],["经营记录",_gate.bind(3,_on_record),3],["收藏",_flavor.bind(true),0],
-		["操作说明",_on_help,0],["返回" if OS.has_feature("web") else "退出",_toggle_more if OS.has_feature("web") else _on_quit,0]]
-	for i in actions.size():
-		var a: Array = actions[i]
-		var b := _card.action(_extras,a[0],Rect2(24+180*(i%2),96+86*floori(i/2.0),171,72),a[1],i==0,21)
-		if i==0: _career = b
-		if i==1: _net = b
-		if a[2] and not RunMode.campaign.has_mode(a[2]) and not (a[2]==3 and _playable):
-			b.tooltip_text = "通过第 %d 关解锁"%a[2]
-			b.self_modulate = Color("d4c3ab")
-	if OS.has_feature("web"):
-		_net.disabled = true
-		_net.text = "联机限客户端"
+		var last: Dictionary = alive.front()
+		summary = "%s · 第 %d 天 · %s"%[last.store,last.day,STAGES.get(last.stage,"营业中")]
+	_career = _illustrated_button(Rect2(20,42,360,126),title,_gate.bind(3,_on_continue))
+	var banner := _face(_career)
+	var shop := _card.picture(banner,preload("res://assets/textures/modes/shop.webp"),Rect2(2,2,356,120),true)
+	shop.draw.connect(_shade_shop.bind(shop))
+	_card.text(banner,title,Rect2(16,6,234,39),26,Art.CREAM,HORIZONTAL_ALIGNMENT_LEFT)
+	_card.text(banner,summary,Rect2(16,43,238,30),16,Art.GOLD,HORIZONTAL_ALIGNMENT_LEFT)
+	var link := "选择存档  ›" if _playable else "新店开张  ›"
+	if not can_open:
+		link = "第 3 关后解锁"
+		_lock(shop,Vector2(332,19))
+	_career.tooltip_text = summary+" · "+link
+	Art.frame(banner,Rect2(13,77,147,40),Art.RED if can_open else Art.WOOD)
+	_card.text(banner,link,Rect2(13,76,147,40),17,Art.CREAM)
+
+	# 三条独立路线。局域网建房和联网大厅始终标明各自的作用。
+	var web := OS.has_feature("web")
+	_net = _mode(0,"双人联机","同一局域网",preload("res://assets/textures/modes/duo.webp"),
+		Color("135951"),_gate.bind(6,_on_net),6,web)
+	_mode(1,"百味人生","选路线与天赋",preload("res://assets/textures/modes/travel.webp"),
+		Color("644177"),_gate.bind(9,_flavor),9)
+	_mode(2,"竞技大厅","离线挑战" if web else "挑战与对战",preload("res://assets/textures/modes/cup.webp"),
+		Color("933b23"),_street)
+
+	# 底栏只保留资料和帮助，和主线页共用图标语言。
+	_rule(Rect2(27,353,346,1))
+	var dock := [["经营记录",Art.BOOK,_gate.bind(3,_on_record)],["收藏",Art.MEDAL,_flavor.bind(true)],["操作说明",Art.COMPASS,_on_help]]
+	for i in dock.size():
+		var entry: Array = dock[i]
+		var b := _card.action(_extras,entry[0],Rect2(20+i*122,363,116,83),entry[2],false,17)
+		Art.skin(b,Art.CLEAR)
+		b.icon = Art.mark(entry[1])
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		b.expand_icon = true
+		b.add_theme_constant_override("icon_max_width",40)
+		b.add_theme_constant_override("v_separation",1)
+		if i>0: _rule(Rect2(17+i*122,377,1,52))
+		if i==0 and not can_open:
+			_lock(b,Vector2(76,34))
+			b.tooltip_text = "通过第 3 关解锁经营记录"
+
+
+func _rule(area: Rect2) -> void:
+	var line := ColorRect.new()
+	line.color = Color("b974365e")
+	_card.put(_extras,line,area)
+
+
+func _mode(i: int, title: String, hint: String, texture: Texture2D, tint: Color, action: Callable, gate := 0, unavailable := false) -> Button:
+	var b := _illustrated_button(Rect2(20+i*122,180,116,162),title,action)
+	var face := _face(b)
+	var pic := _card.picture(face,texture,Rect2(2,2,112,101),true)
+	var band := ColorRect.new()
+	band.color = tint
+	_card.put(face,band,Rect2(2,103,112,55))
+	var locked := gate>0 and not RunMode.campaign.has_mode(gate)
+	if locked or unavailable:
+		pic.self_modulate = Color("a89e91")
+		_lock(pic,Vector2(94,17))
+		hint = "仅限客户端" if unavailable else "第 %d 关后解锁"%gate
+	b.disabled = unavailable
+	b.tooltip_text = title+" · "+hint
+	b.accessibility_description = hint
+	_card.text(face,title,Rect2(4,103,108,30),19,Art.CREAM)
+	_card.text(face,hint,Rect2(3,130,110,26),15,Art.GOLD)
+	return b
+
+
+func _illustrated_button(area: Rect2, title: String, action: Callable) -> Button:
+	var b := _card.action(_extras,"",area,action)
+	Art.skin(b,Art.CLEAR)
+	b.accessibility_name = title
+	var face := Art.frame(b,Rect2(Vector2.ZERO,area.size),Art.WOOD)
+	face.name = "Artwork"
+	# 只移动画面，保留原来的命中区和键盘焦点框。
+	b.button_down.connect(func():
+		if not Settings.low_motion: face.position.y = 2
+		face.modulate = Color("eac396"))
+	b.button_up.connect(func():
+		face.position.y = 0
+		face.modulate = Color.WHITE)
+	b.mouse_entered.connect(func():
+		if not b.disabled and not b.button_pressed: face.modulate = Color(1.09,1.06,1.02))
+	b.mouse_exited.connect(func(): face.modulate = Color.WHITE)
+	return b
+
+
+func _face(b: Button) -> Panel:
+	return b.get_node("Artwork")
+
+
+func _shade_shop(pic: TextureRect) -> void:
+	var size_px := pic.size
+	var dark := Color("2d1309ed")
+	var fade := Color("2d130900")
+	pic.draw_polygon(PackedVector2Array([Vector2.ZERO,Vector2(size_px.x,0),size_px,Vector2(0,size_px.y)]),
+		PackedColorArray([dark,fade,fade,dark]))
+
+
+func _lock(parent: Control, center: Vector2) -> void:
+	parent.draw.connect(func():
+		parent.draw_circle(center,12,Art.INK,true,-1,true)
+		parent.draw_arc(center+Vector2(0,-1),4,PI,TAU,16,Art.GOLD,2,true)
+		parent.draw_rect(Rect2(center+Vector2(-6,-1),Vector2(12,8)),Art.GOLD)
+		parent.draw_circle(center+Vector2(0,2),1.6,Art.INK))
 
 
 func _row(parent: Node) -> HBoxContainer:
@@ -238,17 +345,31 @@ func _layout() -> void:
 	var w := _card.w
 	var h := _card.h
 	var stack := _card.portrait
-	var k := minf((w-64)/400.0,(h*0.58-16)/494.0) if stack else minf(w*0.43/400.0,(h-124)/494.0)
+	# 设计坐标随画布缩放，触屏目标则按实际安全区换算，至少保留 44 像素。
+	var hit := ceilf(44.0*ScreenFit.unit/_card.factor)
+	var side := maxf(52,hit)
+	var tools_y := 12.0 if side<=52 else 6.0
+	var top := maxf(79,tools_y+side+5)
+	var k := minf((w-64)/400.0,(h*0.58-16)/494.0) if stack else minf(w*0.43/400.0,(h-top-45)/494.0)
 	k = minf(k,1.26)
 	var x := (w-400*k)*0.5 if stack else minf(w-428*k,w*0.752-200*k)
-	var y := h-482*k if stack else maxf(101.0,(h-472*k)*0.54)
+	var y := h-482*k if stack else maxf(top+22*k,(h-472*k)*0.54)
 	_body.scale = Vector2.ONE*k
 	_body.position = Vector2(x,y)
 	_awning.arrange(Rect2(ScreenFit.safe.position,_body.position*_card.factor),stack)
-	_preferences.position = Vector2(w-66,12)
-	_sound.position = Vector2(w-125,12)
-	_more.position = Vector2(w-278,12)
-	_version.position = Vector2(13,15 if stack else h-60)
+	_preferences.size = Vector2.ONE*side
+	_sound.size = _preferences.size
+	_preferences.position = Vector2(w-12-side,tools_y)
+	_sound.position = _preferences.position-Vector2(side+7,0)
+	_more.size.y = side
+	_more.position = _sound.position-Vector2(_more.size.x+9,0)
+	_version.size.y = maxf(46,hit)
+	_version.position = Vector2(12,tools_y if stack else h-_version.size.y-12)
+	if _exit_app:
+		_exit_app.size.y = _version.size.y
+		_exit_app.position = _version.position+Vector2(_version.size.x+8,0)
+		if stack and _exit_app.position.x+_exit_app.size.x+6>_more.position.x:
+			_exit_app.position = _version.position+Vector2(0,_version.size.y+7)
 	_sound_icon()
 	if is_instance_valid(_popup_card):
 		_position_popup()

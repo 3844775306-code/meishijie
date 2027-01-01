@@ -1401,7 +1401,7 @@ func _ready() -> void:
 	await get_tree().process_frame
 	var menu_text := _all_text(menu)
 	_check("主菜单提供闯关、经营、设置和双人联机",
-		menu._primary.text == "开始闯关" and menu._career.text == "开张营业" and menu_text.contains("经营记录")
+		menu._primary.text == "开始闯关" and menu._career.accessibility_name == "开张营业" and menu_text.contains("开张营业") and menu_text.contains("经营记录")
 		and menu._preferences.accessibility_name=="设置" and menu_text.contains("联机"))
 	_check("主菜单点「操作说明」会弹层", _press_text(menu, "操作说明"))
 	await get_tree().process_frame
@@ -1775,6 +1775,7 @@ func _ready() -> void:
 			closing_guest.serve()
 	GameState.orders_done = main.service_count
 	GameState.orders_lost = 0
+	GameState.day_revenue = maxi(GameState.day_revenue,main.service_quota)
 	main._end_day()
 	await get_tree().process_frame
 	var result_ui: Control = main._day_result

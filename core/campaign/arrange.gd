@@ -15,6 +15,13 @@ var problem := ""
 var message := ""
 
 
+func fixed_layout(n: int) -> void:
+	index = n
+	phase = 0
+	value = Plan.defaults(n)
+	_refresh()
+
+
 func load_slot(n: int, slot: int, profile) -> void:
 	index = n
 	bank = slot

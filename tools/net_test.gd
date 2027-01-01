@@ -107,7 +107,7 @@ func _link_kitchen() -> void:
 
 func _press(view: Node, text: String) -> bool:
 	for b in view.find_children("*", "Button", true, false):
-		if b.text == text and b.is_visible_in_tree() and not b.disabled and not b.is_queued_for_deletion():
+		if (b.text == text or b.accessibility_name == text) and b.is_visible_in_tree() and not b.disabled and not b.is_queued_for_deletion():
 			b.pressed.emit()
 			return _check(true, text)
 	return _check(false, text)
@@ -144,7 +144,7 @@ func _fresh_room() -> void:
 	get_tree().root.add_child(menu)
 	get_tree().current_scene = menu
 	_check(SaveManager.list_saves().is_empty(), "本地无档")
-	if not _press(menu,"双人联机"):
+	if not _press(menu,"更多玩法") or not _press(menu,"双人联机"):
 		return
 	await get_tree().process_frame
 	if role == "host":
@@ -206,6 +206,8 @@ func _host() -> void:
 		if op == "case_done":
 			ack = int(data[0]))
 	print("NET HOST READY")
+	if not _signal_ready():
+		return
 	if not await _until(func(): return not sync.remotes.is_empty(), "等队友", 26):
 		return
 	var peer := int(sync.remotes.keys()[0])
@@ -297,6 +299,8 @@ func _touch(name: String) -> void:
 
 func _client() -> void:
 	Net.snapshot.connect(func(data): last = data)
+	if not await _wait_for_peer("host"):
+		return
 	if not _check(Net.join_room("127.0.0.1", port), "加入"):
 		return
 	if not await _until(func(): return Net.got_state, "首次存档同步", 16):

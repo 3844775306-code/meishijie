@@ -384,10 +384,13 @@ func receive(a: Array) -> void:
 				RunMode.challenge.elapsed = a[2]
 				if a.size()==6 and a[3] is float and a[4] is float and a[5] is Dictionary:
 					RunMode.challenge.joint = int(a[3])
+					RunMode.challenge.revenue = int(a[5].get("revenue",0))
+					RunMode.challenge.goal = int(a[5].get("goal",1))
 					RunMode.challenge.fast = int(a[4])
 					RunMode.challenge.reason = str(a[5].get("message","")).left(60)
 					RunMode.challenge.relay_passes = int(a[5].get("passes",0))
 					RunMode.challenge.double_windows = int(a[5].get("windows",0))
+					RunMode.challenge.contributions = str(a[5].get("roles","")).left(150)
 				RunMode.challenge.settle(kitchen)
 		elif op=="state" and a.size()==2 and a[0] is String and a[1] is float:
 			rpc_state(a[0],int(a[1]))

@@ -66,7 +66,8 @@ func build(index: int, stage: Dictionary, variant := 0) -> void:
 		var peak := float(size-sizes.min())/float(maxi(1,sizes.max()-sizes.min()))
 		var phase := floori(float(i*phases)/ids.size())
 		var gap := lerpf(1.05,0.55,peak)
-		var row := {"title":MEALS[ids[i]][1],"clock":MEALS[ids[i]][0],"phase":phase,
+		var stamp := String(MEALS[ids[i]][0]).split(":")
+		var row := {"minute":int(stamp[0])*60+int(stamp[1]),"title":MEALS[ids[i]][1],"clock":MEALS[ids[i]][0],"phase":phase,
 			"peak":peak,"start":base,"size":size,"first":count+1,
 			"pairs":0,"triples":0,"cost":0,"dishes":0,"main":""}
 		var rate := (0.055+0.245*mini(35,index)/35.0)+peak*(0.18+0.17*mini(35,index)/35.0)

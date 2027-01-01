@@ -183,7 +183,7 @@ func _open_settings() -> void:
 
 func confirm_close() -> void:
 	if RunMode.challenge.paced_shift:
-		EventBus.toast.emit("交齐全部订单后自动收摊")
+		EventBus.toast.emit("所有顾客离开后按营业额结算")
 		return
 	if GameState.preparing:
 		return

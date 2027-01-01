@@ -231,6 +231,8 @@ func _physics_process(delta: float) -> void:
 		mul = 0.72
 	# 速度不是"赋值"而是"追上去"：起步要零点几秒、松手还会滑半步，
 	# 否则整个人看起来就是被鼠标拖着走
+	if not charging and not (actions and actions.carried):
+		mul *= RunMode.album.walk_rate(RunMode.specialist(),GameState.hand==null,GameState.hand!=null and GameState.hand.on_plate)
 	var want := input * speed * mul
 	var k := ACCEL_LERP if want.length() > velocity.length() * 0.9 else BRAKE_LERP
 	if RunMode.challenge.trip>=0:
@@ -347,6 +349,8 @@ func release_throw() -> void:
 
 
 func throw_cell(steps: int) -> Vector2i:
+	if actions and Net.is_online():
+		return actions.assisted_cell(global_position,aiming,steps)
 	var p := global_position + aiming * GRID.CELL * float(steps)
 	return GRID.cell_of(p)
 

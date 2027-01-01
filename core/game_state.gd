@@ -681,6 +681,8 @@ func level_of(name: String) -> int:
 ## 这台机器比原速快多少（1.0 / 1.12 / 1.24），工位脚本直接拿它除加工时间
 func station_speed(name: String) -> float:
 	var base := 1.0 + ShopCatalog.LEVEL_BOOST * float(level_of(name) - 1)
+	if journey.projects.has("workshop") and level_of(name)==ShopCatalog.MAX_LEVEL:
+		base *= 1.15
 	return base * (1.08 if journey.projects.has("prep") else 1.0)
 
 
@@ -898,8 +900,18 @@ func reset_day() -> void:
 
 ## 快速服务：整单在 TIP_FAST_WINDOW 秒内上齐，给这单实付的两成当小费（最少 ¥2）。
 ## 返回小费金额，调用方负责把钱加进去。
+func speedy_tip(paid: int) -> int:
+	return maxi(roundi(paid * TIP_FAST_RATE), TIP_MIN)
+
+
+func streak_reward(count: int) -> int:
+	if count<=0 or count%COMBO_STEP!=0: return 0
+	return mini(COMBO_CAP, COMBO_REWARD + (count / COMBO_STEP - 1) * 5)
+
+
 func tip_fast(paid: int) -> int:
-	var t := maxi(int(round(float(paid) * TIP_FAST_RATE)), TIP_MIN)
+	var t := speedy_tip(paid)
+	if journey.projects.has("express"): t += 6
 	day_tips += t
 	fast_served += 1
 	return t
@@ -911,7 +923,7 @@ func combo_hit() -> int:
 	combo += 1
 	if combo % COMBO_STEP != 0:
 		return 0
-	var r := mini(COMBO_CAP, COMBO_REWARD + (combo / COMBO_STEP - 1) * 5)
+	var r := streak_reward(combo)
 	day_tips += r
 	add_rating(RATING_COMBO)
 	return r

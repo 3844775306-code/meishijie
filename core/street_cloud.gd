@@ -68,7 +68,7 @@ func _post(path: String, body: Dictionary, bearer := "") -> Dictionary:
 		req.set_tls_options(TLSOptions.client(cert,"rooms.cr.internal"))
 		req.max_redirects = 0
 	add_child(req)
-	req.timeout = 9
+	req.timeout = 60 if endpoint==DEFAULT_URL and DisplayServer.get_name()=="headless" else 9
 	req.body_size_limit = 2097152
 	var auth := "Bearer " + bearer if bearer else "Basic " + Marshalls.utf8_to_base64(client_key + ":")
 	var headers := PackedStringArray(["Content-Type: application/json", "Authorization: " + auth])
@@ -156,7 +156,7 @@ func logout() -> void:
 func street_request(op: String, args := {}) -> Dictionary:
 	var p: Dictionary = args.duplicate()
 	p.op = op
-	if op in ["start","finish","rank"]: p.rules = 8
+	if op in ["start","finish","rank"]: p.rules = 10
 	var result := {"code":401,"error":"请先登录"}
 	if token:
 		result = await _post("rpc/street?unwrap=true", p, token)
@@ -166,6 +166,8 @@ func street_request(op: String, args := {}) -> Dictionary:
 			return session
 		_tokens(session)
 		result = await _post("rpc/street?unwrap=true", p, token)
+	if (op=="start" and result.has("ticket") and result.get("rules")!=10) or (op=="rank" and result.has("rows") and not str(result.get("board","")).begins_with("v10_")):
+		return {"error":"服务器尚未启用新赛季规则，可先离线游玩"}
 	if op in ["me","profile"] and result.has("uid"):
 		user = result
 	return result
@@ -174,7 +176,7 @@ func submit_service(mode: String, ticket: String, events: Array, elapsed: float)
 	busy = true
 	var r := await street_request("finish",{"mode":mode,"ticket":ticket,"events":events,"elapsed":elapsed})
 	notice = str(r.get("error","今日 %d 分 · 榜单保留最高分" % r.get("score",0)))
-	if r.has("score") and user: user.best = maxi(user.best,events.size())
+	if r.has("score") and user: user.best = maxi(user.best,int(r.get("served",0)))
 	busy = false
 
 

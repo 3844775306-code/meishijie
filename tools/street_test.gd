@@ -1529,8 +1529,9 @@ func _case_restart() -> void:
 	_expect(main.running and main.time_left > 119 and GameState.money == initial and GameState.day_index == 14, "重开恢复开门当刻")
 	_expect(GameState.day_revenue == 0 and GameState.stock_of(&"potato") == GameState.START_STOCK and main.orders.customers.is_empty(), "库存、队列和营业额一起归位")
 	_expect(GameState.crew.left(3) > 119 and GameState.plan.skill(&"fries") == 0 and is_equal_approx(GameState.price_mul(&"fries"), 1.1), "保留开门前定价，恢复工时与熟练度")
-	GameState.add_money(100)
-	GameState.orders_done = main.service_count
+	GameState.add_money(main.service_quota)
+	GameState.orders_done = main.service_count-1
+	GameState.orders_lost = 1
 	main._end_day()
 	var after := GameState.money
 	main._end_day()
@@ -2189,7 +2190,7 @@ func _case_front() -> void:
 	var contrast := Settings.strong_contrast
 	var summary: bool = main._extras.find_children("*", "Label", true, false).any(func(l):
 		return l.text.contains("树下茶座") and l.text.contains("定价中"))
-	_expect(main._career.text == "继续营业" and summary, "更多玩法显示街名和经营阶段")
+	_expect(main._career.accessibility_name == "继续营业" and summary, "更多玩法显示街名和经营阶段")
 	for i in SCREENS.size():
 		Settings.preference(&"strong_contrast", i % 2 == 1)
 		_simulate_screen(i)
@@ -2203,6 +2204,20 @@ func _case_front() -> void:
 			var available := entry.size.x - entry.get_theme_stylebox("normal").get_minimum_size().x
 			_expect(label_w + pic_w <= available + 1, "门头图文完整 %s %s" % [i, entry.text])
 		_expect(ScreenFit.safe.grow(0.5).encloses(_box(main._card)), "主菜单整卡留在安全区 " + str([i, _box(main._card)]))
+		main._toggle_more()
+		await _settle()
+		var actions := main._extras.find_children("*","Button",true,false) as Array
+		_expect(actions.size()==7 and main._exit_app.visible and main._career.size.x>main._net.size.x*2,"玩法和工具分层，退出独立")
+		_targets(actions+[main._more,main._exit_app,main._version,main._preferences,main._sound],"更多玩法 "+str(i),main._career)
+		var metrics := true
+		for label: Label in main._extras.find_children("*","Label",true,false):
+			var tw := label.get_theme_font("font").get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,label.get_theme_font_size("font_size")).x
+			if tw>label.size.x+1 or not ScreenFit.safe.grow(1).encloses(_box(label)):
+				metrics = false
+				print("MORE LABEL ",i," ",label.text," ",tw,"/",label.size.x)
+		_expect(metrics,"玩法标签与解锁条件完整 "+str(i))
+		main._toggle_more()
+		_expect(not main._exit_app.visible and main._primary.has_focus(),"关闭后恢复主线焦点")
 		main._primary.grab_focus()
 		main._open_saves("play")
 		await _settle()

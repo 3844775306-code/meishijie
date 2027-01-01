@@ -92,8 +92,8 @@ static func _footer(scene, y: float) -> Button:
 	var info_w := width*.27 if wide else width
 	Art.frame(ui,Rect2(0,y,ui.w,ui.h-y),Art.PAPER)
 	ui.text(ui,"%02d   %s"%[selected+1,spec.title],Rect2(left,y+10,info_w,43),25,Art.INK,HORIZONTAL_ALIGNMENT_LEFT)
-	ui.text(ui,"%d 单   ·   %02d:%02d   ·   零跑单"%[spec.orders,floori(spec.seconds/60.0),int(spec.seconds)%60],Rect2(left,y+52,info_w,30),19,Art.TEAL,HORIZONTAL_ALIGNMENT_LEFT)
-	ui.text(ui,spec.task,Rect2(left,y+83,info_w-6,68 if wide else 31),18,Art.INK,HORIZONTAL_ALIGNMENT_LEFT,wide)
+	ui.text(ui,"%d 单 · 营业额 ¥%d · 不限时"%[spec.orders,scene.preview_quota()],Rect2(left,y+52,info_w,30),19,Art.TEAL,HORIZONTAL_ALIGNMENT_LEFT)
+	ui.text(ui,"二星任务 · "+spec.task,Rect2(left,y+83,info_w-6,68 if wide else 31),18,Art.INK,HORIZONTAL_ALIGNMENT_LEFT,wide)
 	var first := floori(stages.find(selected)/4.0)*4
 	var shown := mini(4,stages.size()-first)
 	var row_x := left+info_w if wide else left

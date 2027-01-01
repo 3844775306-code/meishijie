@@ -12,7 +12,7 @@ config_version=5
 
 config/name="锅铲奇旅"
 config/description="闯关主线 · 从四合院到云端茶楼，十二地三十六关。另有开店经营和双人同厨"
-config/version="0.15.0-test"
+config/version="0.16.0-test"
 run/main_scene="res://scenes/main_menu.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 config/icon="res://assets/textures/icon_game.png"

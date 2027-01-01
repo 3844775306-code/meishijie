@@ -83,11 +83,14 @@ func draw_page(which: int) -> void:
 			note("通过主线第 9 关后，开放每日挑战和无尽晚高峰。")
 			note("账号、排行榜和云档可直接从上方查看。" if not OS.has_feature("web") else "网页版支持离线练习。")
 			return
-		note("每日挑战 · 全服同一厨房、菜单与菜序\n零跑单并完成目标，先比快单，再比用时。")
+		var rules = preload("res://core/street_round.gd")
+		var day: int = rules.today()
+		var theme: Array = rules.THEMES[day%rules.THEMES.size()]
+		note("每日挑战 · %s · %s · 本机最佳 ¥%d\n%s，按营业额排名。"%[rules.daily_difficulty(day),theme[0],rules.daily_best(day),theme[1]])
 		_starts("daily")
-		note("无尽晚高峰 · 跑 5 单结束\n每轮四波，逐轮提速。后期出现三拼，快单额外加 20 分。")
+		note("无尽晚高峰 · 每轮 20 单\n每轮四波，逐轮提速。营业额不足才结束，快单和连击可追回差额。")
 		_starts("rush")
-		note("送达 +100，跑单 −30。练习不写入生涯。登录后可冲榜。")
+		note("跑单和错单会中断连击。练习不写入生涯。登录后可冲榜。")
 	elif OS.has_feature("web"):
 		note("网页版支持离线挑战。云档和排行榜请使用原生客户端。")
 	elif cloud.busy:
@@ -166,7 +169,7 @@ func _start(kind: String, ranked: bool) -> void:
 	var home = menu
 	busy = true
 	status.text = "准备厨房…"
-	var session := {"seed":floori((Time.get_unix_time_from_system()+28800)/86400.0) if kind=="daily" else 0}
+	var session := {"seed":preload("res://core/street_round.gd").today() if kind=="daily" else 0}
 	if ranked:
 		session = await cloud.street_request("start",{"mode":kind})
 		if session.has("error"):

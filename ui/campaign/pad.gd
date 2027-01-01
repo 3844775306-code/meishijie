@@ -1,5 +1,5 @@
 extends Control
-## 同一套触点跟踪用于摇杆和投掷。第二根手指仍可点交互/换手。
+## 同一套触点跟踪用于摇杆和投掷。第二根手指仍可点交互或搬动。
 signal moved(direction: Vector2)
 signal dropped(direction: Vector2)
 var finger := -1

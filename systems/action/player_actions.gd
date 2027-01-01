@@ -47,10 +47,41 @@ func _ensure_refs() -> void:
 ## 这一格会被接住吗（决定预览格子是绿还是红）
 func will_be_accepted(cell: Vector2i) -> bool:
 	_ensure_refs()
+	if partner_at(cell): return true
 	var st := station_at(cell)
 	if st == null or player == null:
 		return false
 	return st.can_interact(player)
+
+
+func partner_at(cell: Vector2i) -> bool:
+	if not Net.is_online() or not main: return false
+	var sync = main.get_node_or_null("NetSync")
+	if not sync: return false
+	for rp in sync.remotes.values():
+		if is_instance_valid(rp) and not rp.hand and rp.target_pos.distance_to(GRID.center_i(cell))<=58:
+			return true
+	return false
+
+
+# 只修正沿瞄准方向差一格的空投。保留投向台面的意图，不扩大接取半径或最远距离。
+func assisted_cell(origin: Vector2, direction: Vector2, steps: int, sender := 0) -> Vector2i:
+	var aim := direction.normalized()*GRID.CELL
+	var cell := GRID.cell_of(origin+aim*steps)
+	if not Net.is_online() or not main or station_at(cell) or GRID.is_counter(cell): return cell
+	var sync = main.get_node_or_null("NetSync")
+	if not sync: return cell
+	var targets := []
+	if sender and not GameState.hand: targets.append(player.global_position)
+	for id in sync.remotes:
+		var rp = sync.remotes[id]
+		if id!=sender and is_instance_valid(rp) and not rp.hand: targets.append(rp.target_pos)
+	for n in [steps,steps+1,steps-1]:
+		if n<1 or n>MAX_STEPS: continue
+		var candidate := GRID.cell_of(origin+aim*n)
+		for at in targets:
+			if GRID.center_i(candidate).distance_to(at)<=58: return candidate
+	return cell
 
 
 func throw_item(item: ItemDef, from: Vector2, cell: Vector2i) -> void:
@@ -166,7 +197,7 @@ func _catch_by_teammate(item: ItemDef, cell: Vector2i, from_peer: int) -> bool:
 	var center := GRID.center_i(cell)
 	if from_peer > 0 and GameState.hand == null and player.global_position.distance_to(center) <= 58.0:
 		GameState.pick(item)
-		main.coop.passed(from_peer, 1)
+		main.coop.passed(from_peer, 1, item)
 		thrown.emit(item, true)
 		return true
 	for id in remotes.keys():
@@ -181,7 +212,7 @@ func _catch_by_teammate(item: ItemDef, cell: Vector2i, from_peer: int) -> bool:
 			continue
 		Net.hand_to(id, String(item.id), item.serving)
 		rp.set_hand(item)
-		main.coop.passed(from_peer if from_peer > 0 else 1, int(id))
+		main.coop.passed(from_peer if from_peer > 0 else 1, int(id), item)
 		if from_peer == 0:
 			GameState.clear_hand()
 			if player and player.has_method("set_hand_hidden"):

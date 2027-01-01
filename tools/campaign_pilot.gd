@@ -56,7 +56,6 @@ func _advance(seconds: float) -> void:
 					until = minf(until,s.burn)
 			for t in game.orders.live:
 				until = minf(until,t.until-game.orders.now)
-			until = minf(until,game.orders.left())
 			count = clampi(ceili(until*30-0.000001),1,frames)
 		chef.tick(count*FRAME)
 		ticks += count
@@ -69,7 +68,7 @@ func _advance(seconds: float) -> void:
 
 func _record(key: String, place: Vector2i) -> void:
 	if not compressed:
-		trace.append([ticks,place.x,place.y,key,game.orders.wave,game.orders.arrivals,game.hand,game.pocket])
+		trace.append([ticks,place.x,place.y,key,game.orders.wave,game.orders.arrivals,game.hand,""])
 
 
 func _walk(key: String, number: int, place: Vector2i) -> void:
@@ -96,7 +95,11 @@ func _walk(key: String, number: int, place: Vector2i) -> void:
 			length += dist
 		cache[tag] = [frames,length,Plan.point(path.back())]
 	var entry: Array = cache[tag]
+	var prior := game.plan
 	_advance((entry[0]-1)*FRAME)
+	if prior!=game.plan or game.state=="moving":
+		if not number: tap(key)
+		return
 	if not _active():
 		return
 	chef.pos = entry[2]
@@ -108,6 +111,9 @@ func _walk(key: String, number: int, place: Vector2i) -> void:
 
 
 func tap(key: String, number := 0) -> void:
+	while _active() and game.state=="moving":
+		_advance(maxf(FRAME,game.transition_left))
+	if number and not game.orders.find_ticket(number): return
 	if not _active():
 		return
 	steps += 1
@@ -130,15 +136,6 @@ func tap(key: String, number := 0) -> void:
 			if frames>400 or not game.plan.walkable(Plan.grid(chef.pos)):
 				error = "路线越界 "+key
 				return
-	_advance(_delay())
-
-
-func _swap() -> void:
-	if not _active():
-		return
-	steps += 1
-	_record("swap",Vector2i.ZERO)
-	game.swap()
 	_advance(_delay())
 
 
@@ -182,7 +179,15 @@ func _make(id: String) -> void:
 
 
 func _wash(needed: int) -> void:
+	var wash_attempts := 0
 	while _active() and game.clean<needed:
+		if game.state in ["warning","moving"]:
+			_advance(maxf(FRAME,game.transition_left))
+			continue
+		wash_attempts += 1
+		if wash_attempts>8:
+			error = "回盘未完成"
+			return
 		var sink := _slot("sink")
 		if game.stoves[sink].time>0:
 			_advance(game.stoves[sink].time+0.1)
@@ -220,6 +225,13 @@ func _relay() -> void:
 		_advance(Kitchen.HAUL+0.1)
 		tap(outlet)
 
+# 多菜制作途中客人可能已经走了。清掉手中成品，盘子仍需回收清洗。
+func _send_or_clear(t: Dictionary) -> void:
+	if game.orders.live.has(t):
+		tap(t.port,t.number)
+	if game.hand: tap("bin")
+
+
 func _complete(t: Dictionary) -> void:
 	var cook := []
 	var plates := 0
@@ -230,29 +242,34 @@ func _complete(t: Dictionary) -> void:
 			cook.append(dish)
 	_wash(plates)
 	var tray := "pass_w" if game.plan.cell_of(t.port).x<0 else "pass_e"
+	if not game.plan.fixed.has(tray): tray = _slot("tray")
+	var stack: bool = cook.size()>1 and cook.size()==t.need.size() and game.stoves.has(tray)
 	for j in cook.size():
 		_make(cook[j])
 		if not _active():
 			return
 		_relay()
-		if j==0 and cook.size()==3:
-			tap(tray)
-		elif j+2==cook.size():
-			_swap()
+		if stack: tap(tray)
+		else: _send_or_clear(t)
 	if not _active():
 		return
-	if game.hand:
-		tap(t.port)
-	if game.pocket:
-		_swap()
-		tap(t.port)
-	if cook.size()==3:
+	if stack:
 		tap(tray)
-		tap(t.port)
+		_send_or_clear(t)
+		while _active() and game.platter:
+			tap(tray)
+			if not game.hand:
+				error = "托盘未能拆餐"
+				return
+			tap("bin")
+			tap(tray)
+		if game.hand: tap("bin")
+	if _active() and not game.orders.live.has(t):
+		return
 	var left: int = t.need.size()
 	for j in left:
-		tap(t.port,t.number)
-	if _active() and t.need:
+		if game.orders.live.has(t): tap(t.port,t.number)
+	if _active() and t.need and game.orders.live.has(t):
 		error = "第 %d 单漏送 %s %s"%[t.number,str(t.need),game.note]
 
 
@@ -260,7 +277,7 @@ func play(n: int, layout: Dictionary, variant := 0, trial := -1, perks := {}) ->
 	if trial>=0:
 		varying = true
 		rng.seed = 104729*trial+1789
-		reaction = clampf(rng.randfn(0.59,0.105),0.30,0.94)
+		reaction = clampf(rng.randfn(1.04,0.22),0.30,1.52)
 	game = Kitchen.new()
 	game.start(n,layout,false,variant,perks)
 	chef = Runner.new()

@@ -22,7 +22,7 @@ func present(ui: Page, orders: Orders, outcome: String, level: String, goal: Str
 	var ink := Art.TEAL if outcome!="lost" else Page.RED
 	Art.frame(ui,Rect2(x,y,width,h),Art.PAPER)
 	var stars := orders.stars() if victory else 0
-	var title := "三星通关" if stars==3 else "顺利过关" if victory else "再试一次" if outcome=="lost" else "试做结束"
+	var title: String = ["顺利过关","一星通关","二星通关","三星通关"][stars] if victory else "再试一次" if outcome=="lost" else "试做结束"
 	var crest := Rect2(x+44,y-27,width-88,77)
 	Art.frame(ui,crest,Art.RED if victory else Art.JADE)
 	ui.text(ui,title,crest.grow_individual(0,-1,0,-6),34,Art.CREAM)
@@ -42,27 +42,31 @@ func present(ui: Page, orders: Orders, outcome: String, level: String, goal: Str
 				var pop := icon.create_tween()
 				pop.tween_interval(i*.16)
 				pop.tween_property(icon,"scale",Vector2.ONE,.37).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		ui.text(ui,"零跑单  ·  "+goal,Rect2(x+21,y+91,width-42,33),19,Art.TEAL)
+		var next := "三星达成 · 营业额 ¥%d · 快单 %d/%d"%[orders.gold,orders.fast,orders.total]
+		if stars==1:
+			next = "二星 ¥%d · "%orders.silver+("任务已完成" if orders.bonus_star() else "未完成："+goal)
+		elif stars==2:
+			next = "三星 ¥%d · 快单 %d/%d（75%%）"%[orders.gold,orders.fast,orders.quick_goal()]
+		ui.text(ui,next,Rect2(x+21,y+91,width-42,33),19,Art.TEAL)
 		if ui.w>width+205:
 			ui.picture(ui,RunMode.album.chef_frame(RunMode.album.equipped_chef(),13),Rect2(x+width-32,y+h-176,146,180))
-	var t := ceili(orders.left())
-	var stats := [["送达","%d / %d"%[orders.served,orders.total]],["快单",str(orders.fast)],
-		["剩余时间","%02d:%02d"%[floori(t/60.0),t%60]] if victory else ["用时","%.1f 秒"%orders.now]]
+	var stats := [["营业额 / 目标","¥%d / %d"%[orders.earned(),orders.quota]],["送达 / 跑单","%d / %d"%[orders.served,orders.missed]],
+		["快单 / 错单","%d / %d"%[orders.fast,orders.errors]]]
 	var col := (width-44)/3
 	for i in 3:
 		var sx := x+22+i*col
 		ui.text(ui,stats[i][0],Rect2(sx,stat_y+3,col,30),18,Page.MUTED)
-		ui.text(ui,stats[i][1],Rect2(sx,stat_y+34,col,47),30,Art.TEAL)
+		var number := ui.text(ui,stats[i][1],Rect2(sx,stat_y+34,col,47),22,Art.TEAL)
+		if i==0 and victory: UIStyle.pop_number(number,.14)
 		if i:
 			var line := ColorRect.new()
 			line.color = Color("d9ad72")
 			ui.put(ui,line,Rect2(sx,stat_y+9,1,64))
+	var bill := "菜价 ¥%d   +   小费 ¥%d   +   连击 ¥%d"%[orders.sales,orders.tips,orders.rewards]
 	if victory:
-		var smooth := orders.burned+orders.trashed+orders.errors==0
-		var awards := ("★" if smooth else "☆")+" 无烧焦、丢弃或错口     "+("★" if orders.fast*4>=orders.total*3 else "☆")+" 快单达 75%"
-		ui.text(ui,awards,Rect2(x+18,y+217,width-36,36),17,Page.MUTED)
+		ui.text(ui,bill,Rect2(x+18,y+217,width-36,36),17,Page.MUTED)
 	else:
-		ui.text(ui,goal,Rect2(x+18,y+177,width-36,103),20,ink,HORIZONTAL_ALIGNMENT_CENTER,true)
+		ui.text(ui,bill+"\n"+goal,Rect2(x+18,y+177,width-36,103),18,ink,HORIZONTAL_ALIGNMENT_CENTER,true)
 	ui.text(ui,note,Rect2(x+20,y+h-145,width-40,60),18,Page.MUTED,HORIZONTAL_ALIGNMENT_CENTER,true)
 	var row := ui.compact_row(ui,Rect2(x+23,y+h-81,width-46,60),actions)
 	row.back().grab_focus()

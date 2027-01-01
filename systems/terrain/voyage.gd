@@ -8,6 +8,7 @@ var walls := {}
 var step := -1
 var t := 0.0
 var warning := false
+var countdown := 0
 var reverse := false
 var pressed := false
 var batch := 0
@@ -77,9 +78,13 @@ func advance_to(seconds: float) -> void:
 	t = seconds
 	var period := float(spec.period)
 	var turn := floori(t/period) if period>0 else 0
-	var soon := period>=7 and period-fmod(t,maxf(period,1))<=3
+	var remaining := period-fmod(t,maxf(period,1))
+	var lead := 5.0 if index==7 else 3.0
+	var soon := period>=7 and remaining<=lead
+	countdown = ceili(remaining) if soon else 0
 	if soon and not warning and t>0:
-		EventBus.toast.emit("3 秒后 · "+{3:"荷叶沉浮",4:"补给换位",5:"车门切换",7:"工位旋转",11:"云桥切换"}.get(index,"换桥"))
+		var hint: String = {2:"跳板换岸 · 河口可绕行",3:"荷叶沉浮 · 从池边绕行",4:"鸡肉和土豆换位",5:"换车门 · 上方连廊常开",7:"四座工位顺时针转一格",11:"云桥切换 · 走绿标"}.get(index,"换桥")
+		EventBus.toast.emit("%d 秒后 · %s"%[countdown,hint])
 		Sfx.play(&"ui",-6,1.35)
 	warning = soon
 	if step!=turn:
@@ -191,6 +196,24 @@ func _draw() -> void:
 
 func _details() -> void:
 	var pulse := 0.0 if Settings.low_motion else t
+	if warning:
+		for cell in walls:
+			if tiles[cell]=="~": continue
+			var opening := KitchenPlan.closed.has(cell)
+			_mark(center(cell),("开" if opening else "关")+str(countdown),opening)
+		if index==7:
+			var pivot := Vector2i(9,10)
+			for offset in [Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT]:
+				var next := Vector2i(-offset.y,offset.x)
+				var mid := center(pivot)+Vector2(offset+next)*53
+				var dir := Vector2(next-offset).normalized()
+				var tip := mid+dir*14
+				fittings.draw_line(mid-dir*14,tip,Color("ffe591"),5,true)
+				fittings.draw_polyline(PackedVector2Array([mid+dir.orthogonal()*10,tip,mid-dir.orthogonal()*10]),Color("ffe591"),5,true)
+			_mark(center(pivot),str(countdown),false)
+		if index==4:
+			_mark(Vector2(288,872),("鸡" if step%2==0 else "薯")+str(countdown),true)
+			_mark(Vector2(416,872),("薯" if step%2==0 else "鸡")+str(countdown),true)
 	if index in [1,6,8,10]:
 		var slots := KitchenPlan.slots(GameState.kitchen_plan)
 		var a := center(slots.Tray)+Vector2(34,7)
@@ -221,6 +244,12 @@ func _details() -> void:
 				fittings.draw_line(pos,pos-Vector2(5*dir,-2),Color("ffb86d"),3)
 
 # 通行由 advance_to 统一切换，预告只改变灯光，不提前撤掉脚下的桥。
+func _mark(p: Vector2, caption: String, opening: bool) -> void:
+	fittings.draw_circle(p,21,Color("164536" if opening else "743617"))
+	fittings.draw_arc(p,21,0,TAU,24,Color("87f5bf" if opening else "ffce67"),2,true)
+	fittings.draw_string(ThemeDB.fallback_font,p+Vector2(-20,6),caption,HORIZONTAL_ALIGNMENT_CENTER,40,17,Color.WHITE)
+
+
 func _crossing(cell: Vector2i,p: Vector2,tile: String,pulse: float) -> void:
 	var box := Rect2(p-Vector2(32,32),Vector2(64,64))
 	var shut := KitchenPlan.closed.has(cell)

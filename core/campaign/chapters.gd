@@ -1,8 +1,8 @@
 extends RefCounted
 ## 关卡按稳定 id 存档。地图目录来自 map 字段，增减关卡不改变存档键。
-## 地形幕次与饭点分开。orders 为客人数，seconds 为关卡限时，span 为计划到店跨度。
+## 地形幕次与饭点分开。orders 为客人数，seconds 仅供旧版配置兼容，span 为计划到店跨度。
 const BUILTIN := {
-	"yard": {"title":"四合院小馆", "cover":0, "line":"绕过荷池，摆出顺手的第一间厨房"},
+	"yard": {"title":"四合院小馆", "cover":0, "line":"绕过荷池，端出第一份热薯条"},
 	"street": {"title":"老街双档口", "cover":1, "line":"隔墙两扇窗，一对会送菜的托盘"},
 	"river": {"title":"水巷浮厨", "cover":2, "line":"乘潮离岸，沿升起的回廊送上晚餐"},
 	"lotus": {"title":"荷塘小筑", "cover":3, "line":"荷叶浮沉，走近桥还是绕木廊？"},
@@ -29,7 +29,7 @@ const PHASES := {
 }
 const ORIGINAL := [
 	{"id":"basket", "map":"yard", "title":"第一篮", "goal":"golden", "task":"全程不烧焦",
-	"learn":"土豆先切再炸。一锅出两份，送出第一份后，空手点带保温标的订单送下一份。",
+	"learn":"土豆先切再炸。一锅两份，取走一份，另一份自动保温。空手点订单就能送出。",
 	"phases":["yard"], "orders":20, "batch":2, "seconds":134, "span":120, "patience":17,
 	"menu":["fries"],
 	"gear":["board","fryer","","tray","","","",""]},
@@ -54,7 +54,7 @@ const ORIGINAL := [
 	"menu":["nuggets","onion_ring","cola"],
 	"gear":["fryer","fryer","drink","tray","","","","",""]},
 	{"id":"sunrise", "map":"river", "title":"冷热齐上", "goal":"pair", "task":"每张双拼两道菜在 8 秒内送齐",
-	"learn":"先把两份餐备好再送。双拼从交第一件起计时，换手能带两件。",
+	"learn":"把两道成品依次放上托盘，空手端走，一次送齐同一桌。",
 	"phases":["dock"], "orders":24, "batch":2, "seconds":171, "span":132, "patience":34,
 	"menu":["fries","ice_cream","onion_ring","cola"],
 	"gear":["board","fryer","drink","ice","tray","","","","tray","","","","","","",""]},
@@ -69,7 +69,7 @@ const ORIGINAL := [
 	"menu":["tomato_egg_plated","cola"],
 	"gear":["tray","","tray","","wok","rack","sink","","","","","","","","drink",""]},
 	{"id":"lantern", "map":"river", "title":"华灯初上", "goal":"both", "task":"灯市两楼各完成 1 次快单",
-	"learn":"晨市靠岸，午潮靠吊篮，灯市走回廊。先试摆两口炒锅，记得洗盘。",
+	"learn":"晨市靠岸，午潮靠吊篮，灯市走回廊。开灶后可搬动空锅，记得洗盘。",
 	"phases":["dock","split","loft"], "orders":26, "batch":3, "seconds":246, "span":158, "patience":85, "plates":3,
 	"menu":["cola","tomato_egg_plated","onion_ring"],
 	"gear":["wok","rack","wok","","tray","sink","","fryer","drink","tray","","","","","",""],
@@ -149,7 +149,7 @@ const ORIGINAL := [
 	"menu":["chicken_steak","nuggets","fries","cola"],
 	"gear":["flour","fryer","board","fryer","drink","tray","tray","","","","","","","","",""]},
 	{"id":"four_corners", "map":"clockwork", "title":"四角开席", "goal":"banquet", "task":"双拼均在 10 秒内送齐，全程不烧焦",
-	"learn":"先备齐双拼再送。交第一件开始计时，换手交第二件。留意第二次转位。",
+	"learn":"交第一件就开始计时。先在托盘上拼齐两份，再整盘送出。留意第二次转位。",
 	"phases":["brass","quarter","half"], "orders":40, "batch":5, "seconds":361, "span":241, "patience":98, "plates":3,
 	"menu":["chicken_rice_plated","cola","chicken_steak","fried_rice_plated"],
 	"gear":["flour","fryer","assembly","rack","cooker","wok","sink","tray","fryer","drink","tray","","","","",""],
@@ -229,6 +229,18 @@ const ORIGINAL := [
 
 static var MAPS := BUILTIN.duplicate(true)
 static var STAGES := ORIGINAL.duplicate(true)
+
+
+# 按本局实际菜单标价折算，拼单多的地图有独立的容错空间。
+const GOAL_PERCENT := [
+	76,86,82,84,75,88,97,95,102,
+	104,100,100,96,102,99,106,105,104,
+	92,107,104,103,109,107,106,104,107,
+	109,108,108,110,107,108,104,110,113]
+
+
+static func percent(index: int) -> int:
+	return GOAL_PERCENT[mini(index,GOAL_PERCENT.size()-1)]
 
 
 static func maps() -> Array:

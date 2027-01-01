@@ -44,6 +44,14 @@ static func tile(kind: int, shade := Color.WHITE) -> StyleBox:
 	return box
 
 
+static func headline(label: Label, large := false) -> void:
+	label.add_theme_color_override("font_outline_color",Color("47210ded") if large else Color("113830d9"))
+	label.add_theme_constant_override("outline_size",3 if large else 1)
+	label.add_theme_color_override("font_shadow_color",Color("35150599"))
+	label.add_theme_constant_override("shadow_offset_x",0)
+	label.add_theme_constant_override("shadow_offset_y",3 if large else 2)
+
+
 static func skin(b: Button, kind: int) -> void:
 	var strong := kind in [RED,JADE,WOOD]
 	var ink := CREAM if strong else INK
@@ -59,8 +67,8 @@ static func skin(b: Button, kind: int) -> void:
 	for key in ["font_color","font_hover_color","font_pressed_color","font_hover_pressed_color","font_focus_color"]:
 		b.add_theme_color_override(key,ink)
 	b.add_theme_color_override("font_disabled_color",Color("fff7df") if strong else INK)
-	b.add_theme_constant_override("outline_size",2 if strong else 0)
-	b.add_theme_color_override("font_outline_color",Color("731e0e") if kind==RED else Color("053731"))
+	b.add_theme_constant_override("outline_size",1 if strong else 0)
+	b.add_theme_color_override("font_outline_color",Color("073a35") if kind==JADE else Color("6b250e"))
 	var focus := UIStyle.card(Color.TRANSPARENT,54 if kind==ROUND else 15,GOLD if strong else Color("9e4514"),2,0)
 	focus.set_expand_margin_all(2)
 	b.add_theme_stylebox_override("focus",focus)

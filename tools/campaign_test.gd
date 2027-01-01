@@ -24,6 +24,63 @@ func _ready() -> void:
 	run.call_deferred()
 
 
+func specialties() -> void:
+	var g := Kitchen.new()
+	g.start(0,Plan.defaults(0))
+	var r := Runner.new()
+	r.setup(g)
+	var before := g.placement.duplicate(true)
+	r.visit(g.plan.slots[0])
+	for i in 60: r.tick(1.0/30)
+	g.hand = "potato"
+	r.carry()
+	check(not g.carried,"手中有食材不能搬动")
+	g.hand = ""
+	g.stoves.s0.parts = ["tomato"]
+	r.carry()
+	check(not g.carried,"有配料的工位不能搬动")
+	g.stoves.s0 = g.empty()
+	r.carry()
+	check(g.carried=="board" and not g.placement.gear[0],"近身搬起")
+	check(not g.move_tool("s1"),"不能覆盖炸锅")
+	r.visit(g.plan.slots[4])
+	for i in 60: r.tick(1.0/30)
+	check(not g.carried and g.placement.gear[4]=="board" and g.placement.pods==before.pods,"走到空台放下，岛台不动")
+	check(g.move_tool("s4"),"再次拿起")
+	g.orders.fail("test")
+	g._check_state()
+	check(not g.carried and g.placement.gear[4]=="board","失败时放回")
+	var album = RunMode.album
+	var signatures := []
+	for i in 6:
+		var frames := []
+		for j in 12: frames.append(album.gesture(i,j*0.12+0.01,true))
+		check(not frames in signatures,"主厨动作各不相同")
+		signatures.append(frames)
+		var kind: String = ["","sink","drink","board","wok",""][i]
+		check(album.work_rate(i,kind)*album.walk_rate(i,i==0,i==5)>1.0,"专长触发")
+		check(album.work_rate(i,"rack")==1 and album.walk_rate(i,false,false)==1,"专长范围")
+	for mode in ["daily","rush","tour","arena"]:
+		RunMode.challenge.mode = mode
+		check(RunMode.specialist()==-1,"统一速度 "+mode)
+	RunMode.challenge.mode = "flavor"
+	RunMode.challenge.ticket = "sample"
+	check(RunMode.specialist()==-1,"冲榜统一数值")
+	RunMode.challenge.ticket = ""
+	RunMode.challenge.mode = ""
+	var tea := preload("res://ui/tea_model.gd").new()
+	add_child(tea)
+	for ice in ["去冰","少冰","正常冰"]:
+		for mix in ["椰果","红豆","珍珠"]:
+			for sugar in ["无糖","半糖","全糖"]:
+				tea.sync({"糖度":[sugar],"冰量":[ice],"加料":[mix]},4,false,0)
+				check(tea.sealed and tea.ice_count=={"去冰":0,"少冰":2,"正常冰":5}[ice] and tea.topping_count>0,"奶茶配方")
+	tea.sync({},0,false,0)
+	check(not tea.sealed and tea.ice_count==0 and tea.topping_count==0,"重做奶茶不残留")
+	tea.queue_free()
+	await get_tree().process_frame
+
+
 func survey() -> void:
 	for n in Book.STAGES.size():
 		var g := Kitchen.new()
@@ -90,13 +147,13 @@ func balance() -> void:
 			if verdict=="won":
 				win += 1
 			else:
-				verdict = "timeout" if o.left()<=0 else "patience" if o.missed else "goal"
+				verdict = "income"
 			reasons[verdict] = reasons.get(verdict,0)+1
 			var patience := 0.0
 			for turn in pilot.history:
 				patience = maxf(patience,turn[2]-8*(turn[6].size()-1))
-			check(o.live.size()<=10 and (verdict!="won" or (o.served==o.total and o.now>=120 and o.now<=600 and o.stars()>0)), "AI 结果 "+str(n+1))
-			times.append([snappedf(o.now,0.01),o.served,o.fast,pilot.peak,verdict,roundi(pilot.idle),pilot.steps,roundi(pilot.fastest*100),snappedf(patience,0.01)])
+			check(o.live.size()<=10 and o.settled()==o.total and (verdict=="won")==(o.stars()>0), "AI 结果 "+str(n+1))
+			times.append([snappedf(o.now,0.01),o.served,o.fast,pilot.peak,verdict,roundi(pilot.idle),pilot.steps,roundi(pilot.fastest*100),snappedf(patience,0.01),o.earned(),o.base,o.missed,o.quota])
 		print("EVALUATE ",n+1," ",win,"/",trials," ",JSON.stringify(reasons)," ",Time.get_ticks_msec()-begun," ms")
 		for j in range(0,times.size(),200):
 			print("TRIALS ",n+1," ",JSON.stringify(times.slice(j,j+200)))
@@ -104,6 +161,38 @@ func balance() -> void:
 
 
 func run() -> void:
+	if "--price-list" in OS.get_cmdline_user_args():
+		for n in Book.ORIGINAL.size():
+			var prices := []
+			for seed_id in 2:
+				var o := preload("res://core/campaign/orders.gd").new()
+				o.setup(n,seed_id)
+				var rows := []
+				for batch in o.rush.batches:
+					for e in batch.slice(1):
+						rows.append([o.price(Array(String(e[1]).split(" "))),e[2],floori(e[0])])
+				prices.append([o.quota,rows])
+			print("PRICE ",JSON.stringify(prices))
+		for id in ["fries","nuggets","cola","tomato_egg_plated"]:
+			print("DISH ",id," ",StationLibrary.find_item(id).price)
+		await finish_checks()
+		return
+	if "--income-ui" in OS.get_cmdline_user_args():
+		await test_profile()
+		for n in Book.STAGES.size(): RunMode.campaign.finish(n,2,200)
+		await test_ui()
+		await finish_checks()
+		return
+	if "--income" in OS.get_cmdline_user_args():
+		test_income()
+		test_failures()
+		test_warming()
+		await finish_checks()
+		return
+	if "--specialties" in OS.get_cmdline_user_args():
+		await specialties()
+		await finish_checks()
+		return
 	if "--balance" in OS.get_cmdline_user_args():
 		await balance()
 		return
@@ -112,6 +201,30 @@ func run() -> void:
 		return
 	var book = RunMode.campaign
 	book.load_progress()
+	if "--environments" in OS.get_cmdline_user_args():
+		for n in 36:
+			book.finish(n,2,200)
+			test_daylight(n)
+		test_tea_stage()
+		await test_scenery_motion()
+		var samples := [0,4,8,11,13,17,20,23,26,29,32,33,34,35]
+		for n in samples: test_ticket_layout(n)
+		await test_screens(samples)
+		test_transitions(27,36)
+		play_stage(35,Plan.defaults(35))
+		await finish_checks()
+		return
+	if "--tea" in OS.get_cmdline_user_args():
+		for n in 36:
+			book.finish(n,2,200)
+		test_tea_stage()
+		await test_scenery_motion()
+		test_ticket_layout(35)
+		test_transitions(35,36)
+		await test_screens([35])
+		play_stage(35,Plan.defaults(35))
+		await finish_checks()
+		return
 	if "--rush" in OS.get_cmdline_user_args():
 		for n in Book.STAGES.size():
 			book.finish(n,2,200)
@@ -155,6 +268,7 @@ func run() -> void:
 	check(book.can_open(0) and not book.can_open(1),"新进度")
 	await test_profile()
 	test_guests()
+	test_income()
 	for index in Book.STAGES.size():
 		var layout := Plan.defaults(index)
 		var service := Kitchen.new()
@@ -386,15 +500,18 @@ func test_warming() -> void:
 	for key in ["potato","s0","s0","s1","s1"]:
 		check(game.use_station(key),"单锅备餐 "+key)
 		game.tick(game.stoves[key].time+0.01)
-	check(game.reserve.fries==1 and game.hand=="fries","切条不加份，成品入保温格")
-	check(game.use_station("s3") and game.use_station("s3") and game.reserve.fries==1,"暂存取回不重复加份")
-	check(game.use_station("north") and not game.serve_ticket("north",1) and game.reserve.fries==1,"旧票不能重复交付")
+	check(game.reserve.fries==1 and game.hand=="fries","单手取一份，另一份保温")
+	check(game.use_station("s3") and game.use_station("s3") and game.reserve.fries==1 and game.hand=="fries","暂存取回不重复加份")
+	check(game.use_station("north") and not game.serve_ticket("north",1) and not game.hand and game.reserve.fries==1,"旧票不能重复交付")
 	game.tick(10.0)
 	chef = Runner.new()
 	chef.setup(game)
-	check(chef.visit_ticket(2) and game.reserve.fries==1,"点票后先走到窗口")
+	check(chef.visit_ticket(2) and not game.hand and game.reserve.fries==1,"点票后先走到窗口")
 	advance(3.0)
-	check(game.reserve.fries==0 and game.orders.served==2 and not game.hand,"到窗才消耗保温份数")
+	check(game.reserve.fries==0 and game.orders.served==2 and not game.hand,"到窗才消耗第二份")
+	check(game.use_station("potato") and not game.use_station("potato") and game.hand=="potato","手里已有食材不重复取料")
+	check(game.use_station("s2") and not game.can_receive("s2","cola"),"空台只能放一份")
+	test_platter()
 	game = Kitchen.new()
 	game.start(7,Plan.defaults(7))
 	game.reserve.tomato_egg_plated = 2
@@ -403,9 +520,7 @@ func test_warming() -> void:
 	game.dirty = {"left":2,"right":2}
 	check(not game.serve_ticket(t.port,t.number) and game.reserve.tomato_egg_plated==2,"没盘不扣库存")
 	check(game.use_station("left") and game.dirty_count()==0 and game.hand_stack==4,"合并脏盘")
-	game.swap()
-	game.swap()
-	check(game.use_station("s0") and game.use_station("s0") and game.hand_stack==4,"换手暂放保留一摞盘")
+	check(game.use_station("s0") and game.use_station("s0") and game.hand_stack==4,"暂放保留一摞盘")
 	check(game.use_station("s6") and game.clean==0,"清洗开始")
 	game.tick(2.0)
 	check(game.clean==4 and game.orders.washed==4,"一摞整洗")
@@ -414,10 +529,125 @@ func test_warming() -> void:
 	game.start(0,Plan.defaults(0))
 	game.orders.now = game.orders.stage.seconds-0.01
 	game.tick(0.02)
-	check(game.state=="lost" and game.orders.failure.begins_with("营业时间"),"到时不跳过剩余客人")
-	game.continue_practice()
-	game.tick(0.1)
-	check(game.practice and game.state=="live","限时失败可继续练习")
+	check(game.state=="live" and not game.orders.failure,"超过旧时限仍可处理尾单")
+
+
+func test_platter() -> void:
+	var g := Kitchen.new()
+	g.start(5,Plan.defaults(5))
+	var t := _first_combo(g)
+	var key := "s%d"%g.placement.gear.find("tray")
+	for food in t.need:
+		g.hand = food
+		check(g.can_receive(key,food) and g.use_station(key),"拼盘 "+food)
+	check(g.use_station(key) and g.matches_platter(t) and not g.move_tool(key),"端走整盘")
+	check(not g.serve_ticket(t.port,999) and g.platter.size()==2,"顾客离开不扣餐")
+	check(g.use_station(key) and g.hand and g.stoves[key].item,"拆餐可取回")
+	check(g.use_station(key) and g.use_station(key) and g.serve_ticket(t.port,t.number),"整盘送双拼")
+	check(g.orders.served==1 and g.orders.paired==1 and g.orders.combo==1 and not g.platter,"一次记账")
+	g = Kitchen.new()
+	g.start(35,Plan.defaults(35))
+	key = "s%d"%g.placement.gear.find("tray")
+	t = _first_combo(g,3)
+	t.need = ["fries","tomato_egg_plated","tomato_egg_plated"]
+	t.menu = t.need.duplicate()
+	for food in ["fries","tomato_egg_plated","fries"]:
+		g.hand = food
+		g.hand_sent = g.stoves[key].item==""
+		check(g.use_station(key),"装入三拼")
+	g.hand = "cola"
+	check(not g.use_station(key) and g.hand=="cola","第四份不覆盖")
+	g.hand = ""
+	check(g.use_station(key) and not g.serve_ticket(t.port,t.number) and g.platter.size()==3 and t.need.size()==3 and g.orders.errors==1,"重复菜核对，错单整盘保留")
+	check(g.use_station(key) and g.hand=="fries","拆下第三份")
+	g.hand = "tomato_egg_plated"
+	check(g.use_station(key) and g.use_station(key) and g.serve_ticket(t.port,t.number),"整盘送三拼")
+	check(g.orders.served==1 and g.orders.relayed==1 and g.dirty_count()==2 and g.orders.triples==1,"盘子和传菜逐件结算")
+
+
+func test_daylight(n: int) -> void:
+	var g := Kitchen.new()
+	g.start(n,Plan.defaults(n),true)
+	var o = g.orders
+	var rows: Array = o.rush.meals
+	var previous := 420.0
+	for i in rows.size():
+		o.meal = i
+		o.now = rows[i].start
+		check(is_equal_approx(o.service_minutes(),rows[i].minute) and o.service_minutes()>=previous,"饭点时刻 "+str(n+1))
+		if i+1<rows.size():
+			o.now = (rows[i].start+rows[i+1].start)*.5
+			previous = o.service_minutes()
+			check(is_equal_approx(previous,(rows[i].minute+rows[i+1].minute)*.5),"波内连续过渡")
+			o.arrival_pause = o.now
+			o.now += 4
+			check(is_equal_approx(previous,o.service_minutes()),"满座同步")
+			o.arrival_pause = -1
+	o.now += 1000
+	check(o.service_minutes()>=1200 and o.service_minutes()<=1320,"收摊天色")
+
+
+func test_scenery_motion() -> void:
+	var reduced := Settings.low_motion
+	var scene: Page = load("res://scenes/campaign.tscn").instantiate()
+	add_child(scene)
+	scene.set_process(false)
+	for n in [1,4,8,11,13,17,20,23,26,29,32,35]:
+		Settings.low_motion = false
+		scene._prepare(n)
+		scene._launch()
+		scene._process(.125)
+		var layer := scene.scenery
+		var at := layer.minutes
+		var time := layer.clock
+		var theme: String = Book.STAGES[n].map
+		check(at>420 and time>0 and (theme=="sky" or layer.district.t==time),"环境跟随游戏 "+theme)
+		scene._open("pause")
+		scene._process(.125)
+		check(scene.scenery.minutes==at and scene.scenery.clock==time and scene.service.orders.now==time,"暂停定格 "+theme)
+		scene._close()
+		Settings.low_motion = true
+		scene._process(.125)
+		check(scene.scenery.minutes>at and scene.scenery.clock==0 and (theme=="sky" or scene.scenery.district.t==0),"低动态保留光照 "+theme)
+		await get_tree().process_frame
+	scene.free()
+	Settings.low_motion = reduced
+
+
+func test_tea_stage() -> void:
+	const Fit := preload("res://ui/campaign/joinery.gd")
+	check(Fit.SHEET.get_size()==Vector2(2048,2048) and Fit.GEAR+8==64,"机关与窗口图集完整")
+	var styles := {}
+	var view := Page.Deck.new()
+	add_child(view)
+	for level in 36:
+		for i in Book.STAGES[level].phases.size():
+			var stage := Plan.new()
+			stage.setup(level,i,Plan.defaults(level))
+			view.setup(stage)
+			check(view.tea!=null and view.tea.theme==stage.spec.map and view.terrain_layer.tea==view.tea,"地图与换关缓存 "+stage.kind)
+			var style := Fit.WINDOWS.find(stage.spec.map)
+			check(style>=0 and style<Fit.SHUTTER,"窗口样式 "+stage.kind)
+			styles[style] = true
+			for port in stage.ports:
+				check(view.pick(Plan.point(stage.fixed[port]))==stage.fixed[port],"窗口触点 "+stage.kind+" "+port)
+			if stage.spec.map!="sky":
+				check(view.tea.parts.get_size()==Vector2(1024,384),"动态零件 "+stage.kind)
+				continue
+			check(view.tea.wing.get_size()==Vector2(864,1240) and view.tea.lift.get_size()==Vector2(988,896),"平台资源 "+stage.kind)
+			var valid := true
+			for cell in stage.at:
+				if view.pick(Plan.point(cell)-Vector2(0,13))!=cell: valid = false
+			check(valid,"台面触点 "+stage.kind)
+			for cell in stage.floor:
+				if stage.floor[cell]=="cloudbridge":
+					check(stage.walkable(cell) and view.pick(Plan.point(cell))==cell,"云桥可通行 "+stage.kind)
+			stage.spec = stage.spec.duplicate()
+			stage.spec.edits = []
+			view.setup(stage)
+			check(view.tea==null,"自定义地形使用逐格绘制")
+	check(styles.size()==12,"十二张地图使用独立的窗口")
+	view.free()
 
 
 func test_summit() -> void:
@@ -452,7 +682,7 @@ func test_summit() -> void:
 	game.tick(11.99)
 	check(not game.orders.failure,"三拼尚有时间")
 	game.tick(0.02)
-	check(game.orders.failure.contains("12 秒"),"三拼超时")
+	check(not game.orders.failure,"三拼过时仍可送")
 	game = Kitchen.new()
 	game.start(35,Plan.defaults(35))
 	game.orders.quick_acts = {0:5,2:4}
@@ -482,6 +712,60 @@ func test_upgrade() -> void:
 	SaveManager.data_root = path
 
 
+func test_income() -> void:
+	for n in Book.STAGES.size():
+		for seed_id in 2:
+			var o := Kitchen.Orders.new()
+			o.setup(n,seed_id)
+			check(o.quota<o.silver and o.silver<o.gold and o.gold<=o.ceiling,"星级线可达 %d/%d"%[n+1,seed_id])
+	var score := Kitchen.Orders.new()
+	score.setup(0)
+	score.sales = score.gold
+	score.fast = score.quick_goal()
+	check(score.stars()==0,"整批结束前不结算")
+	score.served = score.total
+	for line in [[score.quota-1,0],[score.quota,1],[score.silver-1,1],[score.silver,2],[score.gold-1,2],[score.gold,3]]:
+		score.sales = line[0]
+		check(score.stars()==line[1],"逐档营业额 "+str(line))
+	score.fast -= 1
+	check(score.stars()==2,"快单不够没有三星")
+	score.fast += 1
+	score.burn()
+	check(score.stars()==1,"挑战失败不能跳星")
+	var g := Kitchen.new()
+	g.start(0,Plan.defaults(0))
+	g.guiding = true
+	check(g.move_tool("s0") and g.lesson()[0]=="s0" and g.move_tool("s0"),"引导中放回搬起的厨具")
+	for step in ["potato","s0","s0","s1","s1","north"]:
+		g.tick(45)
+		check(g.orders.now==0 and g.orders.arrivals==1 and g.lesson()[0]==step,"首单引导 "+step)
+		check(g.use_station(step),"教学实操 "+step)
+	g.tick(0.1)
+	check(not g.guiding and g.orders.earned()==17,"交单后恢复节奏")
+	for i in 3:
+		g.tick(7)
+		g.hand = "fries"
+		g.use_station("north")
+	check(g.orders.combo==4,"四连")
+	g.orders.wrong()
+	check(not g.orders.combo and g.orders.errors==1,"错单断连")
+	for count in [0,12,20]:
+		g = Kitchen.new()
+		g.start(0,Plan.defaults(0))
+		for i in 400:
+			if not g.active(): break
+			var o := g.orders
+			if o.live and o.served<count:
+				g.hand = "fries"
+				g.use_station("north")
+			if o.settled()<o.total: check(g.active(),"整批之前不结算")
+			g.tick(1)
+		check(g.orders.settled()==20 and g.orders.audit.size()==20 and g.orders.missed==20-count,"完整账单")
+		check((g.state=="won")==(count>0),"营业额判定")
+		if count==12: check(g.orders.sales<g.orders.quota and g.orders.tips+g.orders.rewards==61,"快单和连击追回缺口")
+		if count==20: check(g.orders.rewards==65 and g.orders.tips==60,"连击封顶")
+
+
 func test_failures() -> void:
 	game = Kitchen.new()
 	game.start(0,Plan.defaults(0))
@@ -493,10 +777,10 @@ func test_failures() -> void:
 	tap("s0")
 	tap("s1")
 	advance(12)
-	check(game.state=="lost" and game.orders.burned==1 and not game.orders.missed,"烧焦立即失败")
+	check(game.state=="live" and game.orders.burned==1 and game.orders.challenge_broken,"烧焦只影响加星")
 	game.continue_practice()
 	advance(60)
-	check(game.practice and game.orders.missed>0 and game.state!="won","继续练习不计成绩")
+	check(game.orders.missed>0 and game.state=="live","继续营业")
 	game = Kitchen.new()
 	game.start(2,Plan.defaults(2))
 	var last := _first_combo(game)
@@ -507,18 +791,18 @@ func test_failures() -> void:
 	game.hand = remaining
 	game.orders.live = [last]
 	game.use_station("east" if last.port=="north" else "north")
-	check(game.state=="lost" and game.orders.errors==1,"送错窗口")
+	check(game.state=="live" and game.orders.errors==1,"送错窗口")
 	game = Kitchen.new()
 	game.start(0,Plan.defaults(0))
 	game.tick(game.orders.live.front().wait+0.1)
-	check(game.state=="lost" and game.orders.missed==1,"零跑单")
+	check(game.state=="live" and game.orders.missed==1,"跑单继续")
 	game = Kitchen.new()
 	game.start(5,Plan.defaults(5))
 	var pair := _first_combo(game)
 	game.hand = pair.need[0]
 	game.serve_ticket(pair.port,pair.number)
 	game.tick(8.1)
-	check(game.state=="lost" and game.orders.failure.contains("8 秒"),"双拼超时")
+	check(game.state=="live" and not game.orders.failure,"双拼超时")
 	game = Kitchen.new()
 	game.start(1,Plan.defaults(1))
 	for i in game.orders.total:
@@ -528,7 +812,7 @@ func test_failures() -> void:
 		game.serve_ticket(t.port,t.number)
 		if i+1<game.orders.total:
 			game.tick(game.orders.rush.batches[0][i+2][0]-game.orders.now+0.01)
-	check(game.state=="lost" and game.orders.served==game.orders.total and game.orders.fast==0,"全送达但不满足快单仍失败")
+	check(game.state=="won" and game.orders.served==game.orders.total and game.orders.fast==0,"全送达未完成挑战可过关")
 	game = Kitchen.new()
 	game.start(2,Plan.defaults(2))
 	var at: float = game.orders.rush.batches[0][3][0]
@@ -584,9 +868,7 @@ func test_tools() -> void:
 	chef = Runner.new()
 	chef.setup(game)
 	tap("potato")
-	game.swap()
-	check(game.pocket=="potato" and not game.hand,"换手携带")
-	game.swap()
+	check(game.hand=="potato","取料后单手携带")
 	check(chef.visit(Vector2i(-1,1)),"移动到切板前")
 	advance(2.8)
 	var aim := Plan.point(game.plan.cell_of("s0"))-chef.pos
@@ -610,7 +892,7 @@ func test_tools() -> void:
 	check(game.plan.kind=="split" and game.hand=="chicken_raw" and game.stoves.s4.item=="nuggets" and game.plan.reachable(game.plan.spawn).has(Plan.grid(chef.pos)),"换船保留物品且安全落脚")
 	check(game.plan.path(game.plan.spawn,game.plan.slots[10]).is_empty(),"离岸后没有隐形道路")
 	game.use_station("bin")
-	check(game.state=="lost","禁弃目标")
+	check(game.state=="live" and not game.orders.bonus_star(),"禁弃目标")
 
 
 func boxes(scene: Page, context: String) -> void:
@@ -669,12 +951,41 @@ func check_touch_access(scene: Page, context: String) -> void:
 	check(clear,"左右手可点工位 "+context)
 
 
+func test_carry_input(scene: Page) -> void:
+	scene._prepare(0)
+	scene._launch()
+	var kitchen := scene.service
+	var runner := scene.runner
+	var press := InputEventKey.new()
+	press.physical_keycode = KEY_G
+	press.pressed = true
+	runner.pos = Plan.point(Vector2i(-1,1))
+	runner.face = Vector2.UP
+	kitchen.guiding = true
+	kitchen.hand = "potato"
+	scene.get_viewport().push_input(press,true)
+	check(not kitchen.carried and scene.feedback.text.contains("先放下"),"搬动失败提示优先于首关引导")
+	kitchen.hand = ""
+	scene.get_viewport().push_input(press,true)
+	check(kitchen.carried=="board" and scene.feedback.text.contains("搬起"),"物理 G 键搬起切板")
+	press.physical_keycode = KEY_NONE
+	press.keycode = KEY_G
+	scene.get_viewport().push_input(press,true)
+	check(not kitchen.carried and kitchen.placement.gear[0]=="board","键值 G 放回")
+	scene.carry_button.pressed.emit()
+	check(kitchen.carried=="board","屏幕按钮搬起")
+	scene.carry_button.pressed.emit()
+	check(not kitchen.carried and kitchen.placement.gear[0]=="board","屏幕按钮放回")
+	scene._select()
+
+
 func test_ui() -> void:
 	var screen := Vector2i(1280,960)
 	var scene: Page = load("res://scenes/campaign.tscn").instantiate()
 	add_child(scene)
 	scene.set_process(false)
 	var original := ScreenFit.canvas
+	test_carry_input(scene)
 	Settings.text_step = 2
 	for viewport in [Vector2i(1280,960),Vector2i(844,390),Vector2i(667,375),Vector2i(390,844),Vector2i(1024,768),Vector2i(568,320)]:
 		screen = viewport
@@ -694,33 +1005,38 @@ func test_ui() -> void:
 		var empty := Plan.point(scene.arrangement.preview.slots[3])
 		scene._pointer(0,true,peg)
 		scene._pointer(0,false,empty)
-		check(scene.arrangement.value.gear[3]=="wok","拖动换位")
-		scene._edit_action("undo")
-		check(scene.arrangement.value.gear==before,"拖动撤销")
+		check(scene.arrangement.value.gear==before,"预览拖动不能换位")
 		boxes(scene,str(screen)+" 布置")
-		scene._edit_action("phase")
-		scene._edit_action("phase")
+		scene._preview_phase()
+		scene._preview_phase()
 		check(scene.arrangement.preview.kind=="loft","预览阶段")
 		scene._open("guide")
 		boxes(scene,str(screen)+" 菜谱")
 		scene._plot("tomato_egg_plated")
 		check(scene.deck.selected_path.size()>=4,"标路线")
-		scene._edit_action("bank")
 		scene.launch.pressed.emit()
 		boxes(scene,str(screen)+" 营业")
 		check(scene.state=="live" and scene.touch_ui==ScreenFit.touch and scene.service.orders.live.size()==1 and scene.service.plan.kind=="dock","从晨市正式开局")
+		var o := scene.service.orders
+		o.sales = o.gold
+		scene._sync()
+		check(scene.revenue.thresholds==[o.quota,o.silver,o.gold] and scene.revenue.qualified==1 and scene.revenue.amount==o.gold,"收入够但缺任务 "+str(screen))
+		o.sales = 0
 		scene._open("pause")
 		boxes(scene,str(screen)+" 暂停")
 		scene._process(4.0)
 		check(scene.service.orders.now==0.0,"暂停不计时")
 		scene._close()
 		scene.service.tick(scene.service.orders.live.front().wait+0.1)
+		check(scene.service.state=="live","有漏单也能继续")
+		for j in 100:
+			if scene.service.state=="lost": break
+			scene.service.tick(100)
 		scene._process(0.03)
 		boxes(scene,str(screen)+" 失败")
 		check(scene.dialog=="lost","失败页")
 		scene._launch()
 		check(scene.service.orders.now==0.0 and scene.service.orders.live.size()==1 and not scene.service.orders.missed,"重试无残留")
-		scene._back_to_edit()
 		scene._launch(true)
 		scene.service.tick(scene.service.orders.live.front().wait+0.1)
 		check(scene.service.practice and scene.service.state=="live" and scene.service.orders.missed==1,"练习允许跑单")
@@ -729,6 +1045,7 @@ func test_ui() -> void:
 		scene._launch(false)
 		scene.service.orders.served = scene.service.orders.total
 		scene.service.orders.fast = 2
+		scene.service.orders.sales = scene.service.orders.quota
 		scene.service.state = "won"
 		scene._end()
 		boxes(scene,str(screen)+" 过关")
@@ -886,7 +1203,7 @@ func test_objectives() -> void:
 	check(not game.orders.failure and game.orders.goal_count()==0,"回转前的快单和烧焦不计入第二幕目标")
 	game.orders.next_wave()
 	game.orders.burn()
-	check(not game.orders.failure.is_empty(),"改向后烧焦判负")
+	check(game.orders.challenge_broken and not game.orders.failure,"改向后烧焦失去挑战星")
 	game = Kitchen.new()
 	game.start(22,Plan.defaults(22))
 	game.orders.deliver("sun","chicken_steak",false)
@@ -900,7 +1217,7 @@ func test_objectives() -> void:
 	game.tick(9.9)
 	check(game.state=="live" and game.orders.paired==0,"十秒双拼允许九秒且交齐才算")
 	game.tick(0.2)
-	check(game.state=="lost" and game.orders.failure.contains("10 秒"),"十秒双拼超时")
+	check(game.state=="live" and not game.orders.failure,"十秒双拼超时")
 	game = Kitchen.new()
 	game.start(24,Plan.defaults(24))
 	game.orders.by_port = {"red":5,"blue":1}
@@ -926,7 +1243,7 @@ func test_objectives() -> void:
 	check(not game.orders.deliver(correct.port,correct.need[0],false,other.number) and not game.orders.failure and game.orders.errors==mistakes and game.orders.live.size()==3,"同一窗口点错顾客时退回餐品，不判错口")
 	game.orders.live.erase(opposite)
 	game.orders.deliver("blue",game.orders.live[0].need[0],false)
-	check(not game.orders.failure.is_empty(),"分拣移台后错口判负")
+	check(game.orders.challenge_broken and not game.orders.failure,"分拣移台后错口失去挑战星")
 
 
 func test_screens(sample: Array) -> void:
@@ -951,15 +1268,23 @@ func test_screens(sample: Array) -> void:
 			boxes(scene,section+"菜谱")
 			scene._close()
 			for j in Book.STAGES[n].phases.size():
+				if n<36:
+					var layer := scene.scenery
+					check(layer!=null and layer.mouse_filter==Control.MOUSE_FILTER_IGNORE and layer.get_global_transform().is_equal_approx(scene.deck.get_global_transform()),section+"楼阁与浮台同机位")
+					var reach := layer.horizon_extent()
+					var sky := layer.get_global_transform()*Rect2(layer.HORIZON-reach,reach*2)
+					check(sky.encloses(Rect2(Vector2.ZERO,ScreenFit.canvas)) and is_equal_approx(layer.minutes,420.0+840.0*j/maxi(1,Book.STAGES[n].phases.size()-1)),section+"预览天色与边界")
+					if n<33: check(layer.district.image.get_size()==Vector2(2160,1100),section+"街景尺寸")
 				for dish in Book.menu(n):
 					scene.deck.plot(dish)
 					check(not Book.guide(dish).is_empty() and scene.deck.selected_path.size()>=3,section+"动线 "+dish)
-				scene._edit_action("phase")
+				scene._preview_phase()
 			scene._launch(false)
 			scene._sync()
 			boxes(scene,section+"营业")
 			check_touch_access(scene,section)
 			scene._select()
+			await get_tree().process_frame
 		await get_tree().process_frame
 	scene.queue_free()
 	await get_tree().process_frame
@@ -1024,7 +1349,7 @@ func test_tasks() -> void:
 	game.orders.deliver(pair.port,pair.need[0],false,pair.number)
 	check(game.orders.quick_pairs==1,"交齐才算快单")
 	game.orders.burn()
-	check(not game.orders.failure.is_empty(),"快单不能抵消烧焦")
+	check(game.orders.challenge_broken and not game.orders.failure,"快单不能抵消烧焦")
 	game = Kitchen.new()
 	game.start(13,Plan.defaults(13))
 	var orders = game.orders
@@ -1096,8 +1421,11 @@ func test_profile() -> void:
 	a.place(a.preview.slots[4])
 	scene._select()
 	scene._prepare(0)
-	check(scene.arrangement.value.gear[4]=="board","回到选关时记住有效方案")
-	scene._edit_action("default")
+	check(scene.arrangement.value==Plan.defaults(0),"重开恢复关卡布局")
+	scene._launch()
+	check(scene.service.guiding and scene.skip_lesson.visible and scene.preview_quota()==scene.service.orders.quota,"新档默认引导与目标一致")
+	scene.skip_lesson.pressed.emit()
+	check(not scene.service.guiding and not scene.skip_lesson.visible,"跳过引导")
 	scene._select()
 	scene.queue_free()
 	await get_tree().process_frame

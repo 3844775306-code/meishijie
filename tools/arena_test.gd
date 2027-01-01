@@ -29,7 +29,11 @@ func go() -> void:
 	RunMode.album.data.chef = 1 if side=="a" else 4
 	var cloud = RunMode.cloud
 	var rng := Crypto.new()
-	var account = await cloud.login(rng.generate_random_bytes(12).hex_encode()+"@example.com",rng.generate_random_bytes(16).hex_encode(),true,false)
+	var email := rng.generate_random_bytes(12).hex_encode()+"@example.com"
+	var secret := rng.generate_random_bytes(16).hex_encode()
+	var account = await cloud.login(email,secret,true,false)
+	if cloud.endpoint==cloud.DEFAULT_URL and not account.has("uid"):
+		account = await cloud.login(email,secret,true,false)
 	if not account.has("uid"):
 		push_error("登录失败")
 		tree.quit(1)
@@ -99,14 +103,17 @@ func _process(delta: float) -> void:
 				for i in 20:
 					round_data.tick(game,maxf(0.0,round_data.arrival(i)+0.01-round_data.elapsed))
 					var guest = game.orders.customers[0]
+					if i==0:
+						guest._leave(false)
+						continue
 					for j in guest.orders.size():
 						game.coop.actor = j+1
 						game.orders.try_deliver(guest.orders[j],guest.zone)
 				game.coop.actor = 1
 				round_data.tick(game,0.01)
 			if round_data.ended and age>4600:
-				print("COOP SETTLED ",arena.side," ",GameState.orders_done," ",GameState.orders_lost," ",round_data.joint," ",round_data.reason)
-				get_tree().quit(0 if checked_looks and GameState.orders_done==20 and not GameState.orders_lost and round_data.joint==6 and not round_data.reason else 1)
+				print("COOP SETTLED ",arena.side," ",GameState.orders_done," ",GameState.orders_lost," ",round_data.joint," ",round_data.revenue,"/",round_data.goal," ",round_data.reason)
+				get_tree().quit(0 if checked_looks and GameState.orders_done==19 and GameState.orders_lost==1 and round_data.revenue>=round_data.goal and round_data.goal>0 and round_data.joint==6 and not round_data.reason else 1)
 			if age>12500:
 				push_error("合作未结算")
 				get_tree().quit(1)
