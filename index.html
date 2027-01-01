@@ -111,7 +111,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":99008640,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":122020476,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
@@ -199,7 +199,34 @@ const engine = new Engine(GODOT_CONFIG);
 		}
 	} else {
 		setStatusMode('progress');
-		engine.startGame({
+		
+const fetchAsset = window.fetch.bind(window);
+const packURL = new URL("index.pck",document.baseURI);
+window.fetch = async function(resource, options) {
+    if (new URL(resource.url || resource,document.baseURI).href !== packURL.href)
+        return fetchAsset(resource,options);
+    const urls = ["index.pck","index.pck.2"];
+    const parts = await Promise.all(urls.map(name=>fetchAsset(name+'?v=767f84ae30fe',options)));
+    if (parts.some(r=>!r.ok || !r.body)) throw Error("未能下载游戏资源，请刷新重试");
+    let i = 0, reader = parts[0].body.getReader(), bytes = 0;
+    const stream = new ReadableStream({
+        async pull(c) {
+            for (;;) {
+                const {value,done} = await reader.read();
+                if (!done) {bytes+=value.byteLength;c.enqueue(value);return;}
+                if (++i === parts.length) {
+                    if (bytes !== 122020476) throw Error("游戏资源下载不完整");
+                    c.close();return;
+                }
+                reader=parts[i].body.getReader();
+            }
+        },
+        cancel(reason) {return reader.cancel(reason);}
+    });
+    return new Response(stream,{headers:{"Content-Length":"122020476","Content-Type":"application/octet-stream"}});
+};
+
+engine.startGame({
 			'onProgress': function (current, total) {
 				if (current > 0 && total > 0) {
 					statusProgress.value = current;
@@ -210,7 +237,8 @@ const engine = new Engine(GODOT_CONFIG);
 				}
 			},
 		}).then(() => {
-			setStatusMode('hidden');
+			window.fetch=fetchAsset;
+setStatusMode('hidden');
 		}, displayFailureNotice);
 	}
 }());
